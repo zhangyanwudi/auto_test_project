@@ -983,6 +983,38 @@ def _try_solidify_from_conversation(user, conv):
     return _do_solidify(case_name, spec_text, creator=(user.user_cn_name or user.user_name), goal=goal)
 
 
+def trim_context_messages(context_messages):
+    """
+    截断历史消息，本地模型与远端网关共用同一套规则：
+    只保留最近 N 条（N 取 settings.OLLAMA_MAX_CONTEXT_MESSAGES，默认 50），
+    且总字符数不超过 50000，始终保留最新的消息（最早的先被丢弃）。
+    开头的 system 消息不计入截断，原样保留。
+    """
+    head = []
+    if context_messages and context_messages[0].get('role') == 'system':
+        head = context_messages[:1]
+        context_messages = context_messages[1:]
+
+    max_messages = int(getattr(settings, 'OLLAMA_MAX_CONTEXT_MESSAGES', 50) or 50)
+    max_chars = 50000
+    if len(context_messages) > max_messages:
+        context_messages = context_messages[-max_messages:]
+        logger.info('历史消息截断至最近 %d 条', max_messages)
+    total_chars = sum(len(m.get('content', '')) for m in context_messages)
+    if total_chars > max_chars:
+        trimmed = []
+        running = 0
+        for m in reversed(context_messages):
+            mc = len(m.get('content', ''))
+            if running + mc > max_chars and trimmed:
+                break
+            trimmed.insert(0, m)
+            running += mc
+        context_messages = trimmed
+        logger.info('历史消息字符数截断 %d → %d', total_chars, running)
+    return head + context_messages
+
+
 @csrf_exempt
 @require_http_methods(['POST'])
 @require_valid_token
@@ -1101,6 +1133,9 @@ def chat(request):
             # 普通消息：包含完整对话历史
             context_messages = build_context_messages(conv, system_prompt=system_prompt)
 
+        # 两种模式统一截断历史，网关路径与本地路径行为一致
+        context_messages = trim_context_messages(context_messages)
+
         # ── 按 model_provider 路由到不同后端 ──
         if model_provider == 'local':
             # 本地 Ollama 模型：上下文窗口有限，需截断历史消息
@@ -1111,28 +1146,7 @@ def chat(request):
                 ollama_system = context_messages[0]['content']
                 ollama_messages = context_messages[1:]
 
-            # 本地模型上下文窗口有限，截断历史消息：
-            # 只保留最近 N 条（N 取 settings.OLLAMA_MAX_CONTEXT_MESSAGES，默认 50），
-            # 且总字符数不超过上限（约 5000 tokens），始终保留「最后」的消息（最早的最先被丢弃）。
-            MAX_LOCAL_MESSAGES = int(getattr(settings, 'OLLAMA_MAX_CONTEXT_MESSAGES', 50) or 50)
-            MAX_LOCAL_CHARS = 20000
-            if len(ollama_messages) > MAX_LOCAL_MESSAGES:
-                ollama_messages = ollama_messages[-MAX_LOCAL_MESSAGES:]
-                logger.info('本地模型：历史消息截断至最近 %d 条', MAX_LOCAL_MESSAGES)
-            total_chars = sum(len(m.get('content', '')) for m in ollama_messages)
-            if total_chars > MAX_LOCAL_CHARS:
-                # 从最早的消息开始移除，直到总字符数在限制内（保留最后的消息）
-                trimmed = []
-                running = 0
-                for m in reversed(ollama_messages):
-                    mc = len(m.get('content', ''))
-                    if running + mc > MAX_LOCAL_CHARS and trimmed:
-                        break
-                    trimmed.insert(0, m)
-                    running += mc
-                ollama_messages = trimmed
-                logger.info('本地模型：历史消息字符数截断 %d → %d', total_chars, running)
-
+            # 历史消息已在上方由 trim_context_messages 统一截断
             reply = call_ollama_chat(ollama_messages, system_prompt=ollama_system)
             active_model = getattr(settings, 'OLLAMA_MODEL', 'deepseek-r1:1.5b')
             logger.info('使用本地模型: %s', active_model)
