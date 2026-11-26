@@ -16,10 +16,9 @@ CASE_NAME = '达人管理-上传达人-单个上传'
 JSON_PATH_IN_EXAMPLES = 'examples/达人管理.example.json'
 TARGET = '达人管理--上传达人--单个上传'
 
-# 上传成功并校验通过后，缓存唯一标识与达人类型，并调用下一个 case
-CHAIN_NEXT = '订单履约-创建订单.py'
-CACHE_NAME = 'page_patrol_cache'
-CACHE_KEY = 'last_upload'
+# 上传成功并校验通过后，把唯一标识（达人名称 nickname）与达人类型写入共享节点 kol_sys，供后续 case 读取；不串联执行
+CACHE_NAME = 'kol_sys'  # 缓存文件：CACHE_DIR/kol_sys.json
+CACHE_KEY = 'kol_sys'
 
 
 def build(data):

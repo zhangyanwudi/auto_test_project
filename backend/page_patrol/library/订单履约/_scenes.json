@@ -1,0 +1,74 @@
+{
+  "module": "订单履约",
+  "scenes": [
+    {
+      "scene_id": "新建活动",
+      "title": "新建活动",
+      "signature": [],
+      "methods": [
+        {
+          "id": "m_0002",
+          "scene_id": "新建活动",
+          "target": "主推国家",
+          "action": "select",
+          "spec": {
+            "label": "主推国家",
+            "value": "${inputs.主推国家}"
+          },
+          "anchor": {},
+          "verify": {},
+          "source": "ai_explore",
+          "status": "active",
+          "stats": {
+            "success": 2,
+            "fail": 1,
+            "consec_locate_fail": 0,
+            "last_used": "2026-11-23 20:45:34"
+          },
+          "created": "2026-11-23 17:03:19"
+        },
+        {
+          "id": "m_0003",
+          "scene_id": "新建活动",
+          "target": "自动履约时间",
+          "action": "type",
+          "spec": {
+            "label": "开始日期",
+            "value": "${inputs.自动履约时间（开始）}"
+          },
+          "anchor": {},
+          "verify": {},
+          "source": "ai_explore",
+          "status": "active",
+          "stats": {
+            "success": 5,
+            "fail": 0,
+            "consec_locate_fail": 0,
+            "last_used": "2026-11-23 20:45:34"
+          },
+          "created": "2026-11-23 17:03:35"
+        },
+        {
+          "id": "m_0004",
+          "scene_id": "新建活动",
+          "target": "小时数据采集",
+          "action": "select",
+          "spec": {
+            "key": "Escape"
+          },
+          "anchor": {},
+          "verify": {},
+          "source": "ai_explore",
+          "status": "active",
+          "stats": {
+            "success": 2,
+            "fail": 0,
+            "consec_locate_fail": 0,
+            "last_used": "2026-11-23 20:45:34"
+          },
+          "created": "2026-11-23 17:05:54"
+        }
+      ]
+    }
+  ]
+}

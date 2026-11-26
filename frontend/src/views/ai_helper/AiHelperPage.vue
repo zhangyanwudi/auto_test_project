@@ -1,12 +1,13 @@
 <template>
   <div class="ai-helper-container">
-    <!-- 左侧对话列表 -->
-    <div class="sidebar">
-      <div class="sidebar-header">
-        <el-button type="primary" :icon="Plus" @click="handleNewConversation" :loading="creatingConversation">
-          新对话
-        </el-button>
-      </div>
+    <!-- 历史对话抽屉遮罩 -->
+    <transition name="fade">
+      <div v-if="showSidebar" class="sidebar-mask" @click="showSidebar = false"></div>
+    </transition>
+    <!-- 历史对话抽屉（默认隐藏，点击顶部「历史对话」展开） -->
+    <transition name="slide">
+    <div v-if="showSidebar" class="sidebar">
+      <div class="sidebar-title">历史对话</div>
       <div class="conversation-list" v-loading="listLoading">
         <div
           v-for="conv in conversations"
@@ -42,16 +43,42 @@
         </el-button>
       </div>
     </div>
+    </transition>
 
-    <!-- 右侧聊天区域 -->
+    <!-- 聊天区域（占满剩余宽度） -->
     <div class="chat-area">
+      <!-- 顶部工具栏：历史对话开关、新对话、当前标题、清空消息 -->
+      <div class="chat-toolbar">
+        <div class="toolbar-left">
+          <el-button :icon="Menu" @click="showSidebar = !showSidebar">
+            历史对话
+          </el-button>
+          <el-button type="primary" :icon="Plus" :loading="creatingConversation" @click="handleNewConversation">
+            新对话
+          </el-button>
+          <span v-if="currentCode" class="chat-title">{{ currentTitle }}</span>
+        </div>
+        <el-button
+          v-if="currentCode"
+          type="danger"
+          :icon="Delete"
+          text
+          size="small"
+          :disabled="messages.length === 0"
+          :loading="clearingMessages"
+          @click="handleClearConversationMessages"
+        >
+          清空消息
+        </el-button>
+      </div>
+
       <!-- 无对话时的欢迎页 -->
       <div v-if="!currentCode" class="welcome">
         <div class="welcome-icon">
           <el-icon :size="64"><ChatDotRound /></el-icon>
         </div>
         <h2>AI 助手</h2>
-        <p>点击左侧「新对话」开始与 AI 交流</p>
+        <p>点击「新对话」开始，或从「历史对话」中选择已有对话</p>
         <p class="welcome-hint">
           支持上传 JSON / Excel / 图片文件进行分析和比对<br>
           拖拽文件到对话框或粘贴文件即可上传
@@ -60,20 +87,6 @@
 
       <!-- 对话界面 -->
       <template v-else>
-        <div class="chat-header">
-          <span class="chat-title">{{ currentTitle }}</span>
-          <el-button
-            type="danger"
-            :icon="Delete"
-            text
-            size="small"
-            :disabled="messages.length === 0"
-            :loading="clearingMessages"
-            @click="handleClearConversationMessages"
-          >
-            清空消息
-          </el-button>
-        </div>
         <ChatBody
           :conversation-code="currentCode"
           v-model:messages="messages"
@@ -91,7 +104,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Delete, ChatDotRound } from '@element-plus/icons-vue'
+import { Plus, Delete, ChatDotRound, Menu } from '@element-plus/icons-vue'
 import {
   fetchConversations,
   createConversation,
@@ -114,6 +127,8 @@ const clearingAll = ref(false)
 const clearingMessages = ref(false)
 const modelProvider = ref('gateway')
 const modelProviders = ref([])
+// 历史对话抽屉是否展开，默认隐藏以让聊天区域占满窗口
+const showSidebar = ref(false)
 
 const currentTitle = computed(() => {
   const conv = conversations.value.find((c) => c.conversation_code === currentCode.value)
@@ -164,6 +179,7 @@ async function loadMessages(conversationCode) {
 }
 
 function selectConversation(code) {
+  showSidebar.value = false
   if (currentCode.value === code) return
   currentCode.value = code
   messages.value = []
@@ -322,6 +338,7 @@ fetchModels().then(res => {
 
 <style scoped>
 .ai-helper-container {
+  position: relative;
   display: flex;
   height: calc(100vh - 140px);
   background: #fff;
@@ -330,23 +347,39 @@ fetchModels().then(res => {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
 }
 
-/* ---- 左侧栏 ---- */
+/* ---- 历史对话抽屉（覆盖在聊天区域左侧） ---- */
+.sidebar-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: rgba(0, 0, 0, 0.2);
+}
+
 .sidebar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
   width: 280px;
-  min-width: 280px;
-  border-right: 1px solid #ebeef5;
   display: flex;
   flex-direction: column;
   background: #fafbfc;
+  border-right: 1px solid #ebeef5;
+  box-shadow: 4px 0 16px rgba(0, 0, 0, 0.08);
 }
 
-.sidebar-header {
-  padding: 16px;
+.fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+.slide-enter-active, .slide-leave-active { transition: transform 0.2s ease; }
+.slide-enter-from, .slide-leave-to { transform: translateX(-100%); }
+
+.sidebar-title {
+  padding: 14px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #303133;
   border-bottom: 1px solid #ebeef5;
-}
-
-.sidebar-header .el-button {
-  width: 100%;
 }
 
 .conversation-list {
@@ -449,20 +482,32 @@ fetchModels().then(res => {
   line-height: 1.7 !important;
 }
 
-.chat-header {
+.chat-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  gap: 12px;
+  padding: 10px 16px;
   border-bottom: 1px solid #ebeef5;
   background: #fff;
   flex-shrink: 0;
 }
 
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .chat-title {
-  font-size: 16px;
+  margin-left: 8px;
+  font-size: 15px;
   font-weight: 600;
   color: #303133;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Sidebar footer -- visually separated from the conversation list */

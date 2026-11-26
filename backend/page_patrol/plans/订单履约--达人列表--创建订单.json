@@ -1,0 +1,12 @@
+{
+  "goal": "订单履约--达人列表--创建订单",
+  "built_at": "2026-11-24 11:11:36",
+  "nodes": [],
+  "status": "draft",
+  "write_confirmed": false,
+  "spec": "/Users/admin/Desktop/ZnYan/auto_test_project/backend/page_patrol/requirements/订单履约--达人列表--创建订单.md",
+  "library": {
+    "module": "订单履约",
+    "page": "达人列表"
+  }
+}

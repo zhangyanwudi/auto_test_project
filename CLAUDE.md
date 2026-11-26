@@ -20,6 +20,7 @@
 - 所有调试、探索、回放执行的 Playwright 浏览器**一律使用无痕模式**：每次执行新建独立 context，不复用 cookie / localStorage / storage_state，不使用 `launch_persistent_context`。
 - 登录态只能通过 `_inject_explore_login` 临时注入，不得因为「省事」去持久化 profile。
 - 涉及真实提交（如订单「提交审核」）的实跑，需先与用户确认，再执行。
+- **由 AI 助手执行实跑时，默认使用无界面模式（加 `--headless`）。** AI 探索（`op explore` 及回放修复中的 AI 探索）同样无界面运行；仅在需要观察页面调试时，才临时去掉 `--headless`。用户自己执行时不受此限制。
 
 ## 运行方式
 

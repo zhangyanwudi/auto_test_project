@@ -8,6 +8,7 @@ AI助手 API 接口层：对话列表、创建/删除对话、发送消息、文
 import json
 import logging
 import os
+import re
 import threading
 import uuid
 
@@ -669,6 +670,162 @@ def _extract_hot_update_params_from_conversation(conv):
     return project, file_id
 
 
+def _parse_json_object(value):
+    if isinstance(value, dict):
+        return value
+    if not value:
+        return {}
+    try:
+        obj = json.loads(value)
+    except ValueError as e:
+        raise ValueError(f'inputs 不是合法 JSON 对象：{e}')
+    if not isinstance(obj, dict):
+        raise ValueError('inputs 必须是 JSON 对象')
+    return obj
+
+
+def _format_case_spec_result(title, res):
+    """最终总结：步骤明细已逐条实时发送，这里只给结论，不重复过程日志。"""
+    head = {0: '✅ 完成', 2: '⏸ 待确认（写入边界未执行）', 1: '❌ 失败'}.get(res['code'], '❌ 失败')
+    return f'【{title}总结】{head}\n{res["message"]}'.rstrip()
+
+
+def _save_assistant_message_in_thread(conversation_id, text):
+    """在独立线程中落库一条 assistant 消息（避免 Playwright 事件循环内的 ORM 调用报错）。"""
+    def _do():
+        from django.db import connection
+        connection.close()
+        try:
+            AiMessage.objects.create(conversation_id=conversation_id, role='assistant', content=text)
+        finally:
+            connection.close()
+    t = threading.Thread(target=_do, daemon=True)
+    t.start()
+    t.join(timeout=5)
+
+
+_CASE_SPEC_SAVED_RE = re.compile(r'已保存 requirements：([^\s。]+)\.md')
+
+
+def _last_saved_case_spec_name(conv):
+    """从本会话最近一条「已保存 requirements」的回复中取出草稿名称（模块--页面--操作）。没有则返回 None。"""
+    m = AiMessage.objects.filter(
+        conversation=conv, role='assistant', content__startswith='✅ 已保存 requirements'
+    ).order_by('-id').first()
+    if m is None:
+        return None
+    hit = _CASE_SPEC_SAVED_RE.search(m.content or '')
+    return hit.group(1) if hit else None
+
+
+_CASE_SPEC_EXPLORE_RE = re.compile(r'^探索\s+(\S+)((?:\s+\S+=\S+)*)\s*$')
+
+
+def _parse_explore_inputs(kv_text):
+    """解析「探索 <草稿名> 键=值 ...」中的键值对，返回 dict。例如「昵称=xxx」→ {'达人昵称'?} 按原键名保存。"""
+    out = {}
+    for pair in (kv_text or '').split():
+        k, _, v = pair.partition('=')
+        if k:
+            out[k] = v
+    return out
+_CASE_SPEC_CONFIRM_TEXT = '确认探索'
+
+
+def _last_explored_case_spec_name(conv):
+    """从本会话最近一条「探索」回复中取草稿名（由 _format_case_spec_result 的『将探索：』提示或探索结果带出）。没有则 None。"""
+    m = AiMessage.objects.filter(
+        conversation=conv, role='assistant', content__startswith='【探索总结】'
+    ).order_by('-id').first()
+    if m is None:
+        return None
+    hit = _CASE_SPEC_SAVED_RE.search(m.content or '')
+    return hit.group(1) if hit else None
+
+
+def _draft_boundary_text(name):
+    """读取草稿的写入边界默认项（执行/不执行）。草稿不存在时返回「未知」。"""
+    from page_patrol import engine
+    from page_patrol.assistant import _paths
+    spec_path, _ = _paths(name)
+    try:
+        return engine.write_boundary_default(spec_path)
+    except OSError:
+        return '未知'
+
+
+def _list_case_spec_drafts():
+    """列出 page_patrol/requirements 下的草稿：名称与写入边界默认项（执行/不执行）。"""
+    from page_patrol import engine
+    from page_patrol.assistant import REQUIREMENTS_DIR
+    if not os.path.isdir(REQUIREMENTS_DIR):
+        return []
+    rows = []
+    for fn in sorted(os.listdir(REQUIREMENTS_DIR)):
+        if not fn.endswith('.md') or fn.endswith('.tmp'):
+            continue
+        path = os.path.join(REQUIREMENTS_DIR, fn)
+        try:
+            boundary = engine.write_boundary_default(path)
+        except OSError:
+            boundary = '未知'
+        rows.append((fn[:-3], boundary))
+    return rows
+
+
+def _pending_explore_name(conv):
+    """挂起的探索目标：最近一条「将探索：」提示中的草稿名，且其后没有「确认探索」或其他消息打断。"""
+    m = AiMessage.objects.filter(conversation=conv, role='assistant',
+                                 content__startswith='将探索：').order_by('-id').first()
+    if m is None:
+        return None
+    hit = re.search(r'将探索：([^\s（]+)', m.content or '')
+    return hit.group(1) if hit else None
+
+
+def _handle_case_spec_tool(tool_name, params, conversation_id=None):
+    """处理 case_spec_* 工具调用，返回最终回复文本。异常转为失败文本，不抛出。
+
+    探索与回放时，每一步通过 _save_assistant_message_in_thread 落库为一条消息，用户实时可见；
+    最终汇总作为返回值。
+    """
+    from page_patrol import assistant
+    name = params.get('name', '')
+    progress = None
+    if conversation_id is not None and tool_name in ('case_spec_explore', 'case_spec_replay'):
+        def progress(text):
+            _save_assistant_message_in_thread(conversation_id, text)
+    try:
+        if tool_name == 'case_spec_save':
+            # 用户已在对话中确认保存，允许覆盖同名 requirements；覆盖与清理结果会告知用户
+            res = assistant.save_requirements(name, params.get('content', ''), overwrite=True,
+                                              user_reply=params.get('user_reply', ''))
+            notes = []
+            if res['overwritten']:
+                notes.append('已覆盖同名旧 requirements')
+            if res['cleared_plan']:
+                notes.append('已清除同名未完成的预期 JSON，本次从头开始')
+            tail = '；'.join(notes) + '。' if notes else ''
+            return f'✅ 已保存 requirements：{name}.md。{tail}下一步可执行探索'
+        if tool_name == 'case_spec_explore':
+            if progress:
+                progress(f'🔍 已开始探索：{name}')
+            res = assistant.explore(name, _parse_json_object(params.get('inputs')), progress=progress)
+            return _format_case_spec_result('探索', res)
+        if tool_name == 'case_spec_replay':
+            if progress:
+                progress(f'🔁 已开始回放：{name}')
+            res = assistant.replay(name, _parse_json_object(params.get('inputs')), progress=progress)
+            return _format_case_spec_result('回放', res)
+        if tool_name == 'case_spec_confirm_write':
+            res = assistant.confirm_write(name, params.get('user_reply', ''))
+            return f'✅ 已记录写入确认：{name}（待确认步骤：{res["pending_boundary"] or "无"}）'
+        return f'❌ 未知工具：{tool_name}'
+    except Exception as e:  # noqa: BLE001
+        logger.error('case_spec 工具 %s 失败: %s', tool_name, e)
+        return f'❌ {e}'
+
+
 def _format_case_explore_report(result):
     """把巡检试运行结果格式化成给用户看的报告文本。"""
     spec = result.get('spec') or ''
@@ -779,6 +936,10 @@ def chat(request):
     has_history = AiMessage.objects.filter(conversation=conv).exists()
 
     # 3. 构建带文件引用的富文本用户消息
+    # 命令切断（用户要求）：消息中第一个 @ 开始的内容才是命令，@ 之前的文字不发给 AI。
+    at_pos = message.find('@')
+    if at_pos > 0:
+        message = message[at_pos:]
     enriched_message = message
     if file_ids:
         file_blocks = _build_file_context_blocks(file_ids)
@@ -799,7 +960,7 @@ def chat(request):
     #    一律切断历史上下文，仅发送 system prompt + 当前消息。
     #    目的：防止上下文过长导致 AI 回复超时或失败；减少无关 token 消耗。
     #    不以 @ 开头的消息（如回复行号"20"）则保留完整历史上下文。
-    is_at_command = message.startswith('@')
+    is_at_command = message.startswith('@')  # 截取后，@ 命令一定位于开头
 
     # 6.1 「确认固化」：用户回复「确认固化」「回复 确认固化」等含「固化」字样时，
     #     把对话里最新的巡检规范草稿固化为用例。不走 AI 网关，直接本地解析 + 建树。
@@ -984,6 +1145,51 @@ def chat(request):
             reply = _execute_single_hot_update_test(
                 tool_params, reply, context_messages
             )
+
+        elif tool_name and tool_name.startswith('case_spec_'):
+            # 基建平台巡检（@基建平台巡检）：保存 requirements、探索、回放、写入边界确认
+            reply = _handle_case_spec_tool(tool_name, tool_params or {}, conversation_id=conv.id)
+
+        elif tool_name is None and not is_at_command and _CASE_SPEC_EXPLORE_RE.match(message.strip()):
+            # 带名称的探索指令：「探索 <草稿名>」直接执行该草稿（不依赖「最近一次保存」）。
+            # 草稿写入边界为「执行」时会真正提交，因此仍需用户明确指定名称。
+            mm = _CASE_SPEC_EXPLORE_RE.match(message.strip())
+            name = mm.group(1)
+            inputs = _parse_explore_inputs(mm.group(2))
+            logger.info('兜底触发 case_spec_explore（指定草稿）：%s inputs=%s', name, list(inputs))
+            reply = _handle_case_spec_tool('case_spec_explore', {'name': name, 'inputs': inputs},
+                                           conversation_id=conv.id)
+
+        elif tool_name is None and not is_at_command and message.strip() == _CASE_SPEC_CONFIRM_TEXT:
+            # 确认探索：执行上一条「将探索：」提示中的草稿
+            pending = _pending_explore_name(conv)
+            if pending:
+                logger.info('确认探索，执行草稿：%s', pending)
+                reply = _handle_case_spec_tool('case_spec_explore', {'name': pending, 'inputs': {}},
+                                               conversation_id=conv.id)
+            else:
+                reply = '当前没有待确认的探索。请发送「探索 <草稿名>」。'
+
+        elif tool_name is None and not is_at_command and message.strip() == '草稿列表':
+            # 列出所有草稿及写入边界默认项，方便用户指定「探索 <草稿名>」
+            rows = _list_case_spec_drafts()
+            if rows:
+                lines = [f'- {name}（写入边界：{boundary}）' for name, boundary in rows]
+                reply = '当前草稿（共 %d 个）：\n' % len(rows) + '\n'.join(lines) + \
+                        '\n\n发送「探索 <草稿名>」指定探索；写入边界为「执行」的草稿会真正提交数据。'
+            else:
+                reply = '暂无草稿。请先在 @基建平台巡检 中确认保存草稿。'
+
+        elif tool_name is None and not is_at_command and message.strip() == '探索':
+            # 裸「探索」：不直接执行。先回显将要探索的草稿与写入边界，等待「确认探索」。
+            draft_name = _last_saved_case_spec_name(conv)
+            if draft_name:
+                boundary = _draft_boundary_text(draft_name)
+                reply = (f'将探索：{draft_name}（写入边界：{boundary}）。'
+                         f'{"草稿写入边界为「执行」，会真正提交数据。" if boundary == "执行" else ""}'
+                         f'请回复「{_CASE_SPEC_CONFIRM_TEXT}」执行，或发送「探索 <草稿名>」指定其他草稿。')
+            else:
+                reply = '没有已保存的草稿。请先在 @基建平台巡检 中确认保存草稿。'
 
         elif tool_name == 'case_explore' and tool_params:
             # 巡检基建平台 + 试运行

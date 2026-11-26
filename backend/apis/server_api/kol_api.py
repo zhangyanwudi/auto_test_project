@@ -846,7 +846,7 @@ class KolsysApi(KolEnum):
         if not status:
             return status, resp
         items = resp.get("data", {}).get("items", [])
-        logger.debug(json.dumps(items, indent=2))
+        # logger.debug(json.dumps(items, indent=2))
         return status, items
 
 
@@ -864,9 +864,9 @@ if __name__ == "__main__":
     # user_email='huangyunru@hungrystudio.com'  # 春兰
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
     # user_email='dingyongliang@hungrystudio.com'
-    kolsys_api.get_user_token(user_email, is_set_cache=True,
+    kolsys_api.get_user_token(user_email, is_set_cache=False,
                               domains=[KolEnum.Domain.KOL_TEST])
-    # kolsys_api.query_order_reviews_list_data(keyword_type=KolEnum.KeyWordType.SINGLE.value)
+    # kolsys_api.get_data_repair_list_data()
 
     # status,resp=kolsys_api.query_order_reviews_list_data_by_me()
     # from task_file.run_kol_activate_pro import _check_list_has_data

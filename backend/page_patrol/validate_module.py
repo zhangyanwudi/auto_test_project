@@ -21,7 +21,7 @@ import os
 import re
 import sys
 
-ACTION_NAMES = {'click', 'type', 'upload', 'select_first', 'press', 'scroll', 'wait', 'repeat', 'recognize', 'select', 'click_row', 'table_select', 'table_type', 'table_upload', 'click_css'}
+ACTION_NAMES = {'click', 'type', 'upload', 'select_first', 'press', 'scroll', 'wait', 'repeat', 'recognize', 'select', 'click_row', 'table_select', 'table_type', 'table_upload', 'click_css', 'pick_date', 'wait_filled'}
 ACTION_KEYS = {'action', 'label', 'value', 'text', 'key', 'direction', 'px', 'ms',
                'over', 'steps', 'nth', 'except_last', 'timeout_ms', 'row', 'column', 'selector'}
 DATA_REF = re.compile(r'\$\{data\.([^}]+)\}')

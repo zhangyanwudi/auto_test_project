@@ -610,9 +610,9 @@ def _click_by_label(page, label):
 
 
 def _upload_scope(page):
-    """上传弹窗（含「单个上传」）存在时返回它，否则返回整个页面。
-    避免 placeholder 相同的列表页筛选框（如「请输入」）被误录入。"""
-    modal = page.locator('.arco-modal:visible').filter(has_text='单个上传')
+    """当前可见的弹窗（取最后一个，即最上层）存在时返回它，否则返回整个页面。
+    不依赖弹窗标题，任何弹窗（上传、新建活动等）都适用；避免列表页筛选框被误录入。"""
+    modal = page.locator('.arco-modal:visible')
     return modal.last if modal.count() else page
 
 
@@ -621,7 +621,7 @@ def _fill_by_label(page, label, text, nth=None):
     scope = _upload_scope(page)
     loc = scope.get_by_label(label, exact=True)
     if loc.count() == 0:
-        loc = scope.get_by_placeholder(label)
+        loc = _placeholder_locator(scope, label)
     if loc.count() == 0:
         loc = scope.locator(
             f'xpath=//*[normalize-space(.)="{label}" and not(*[normalize-space(.)="{label}"])]'
@@ -815,12 +815,90 @@ def _recognize(page, placeholder, nth=None, timeout_ms=20000):
     raise ExploreError(f'链接「{placeholder}」第 {int(nth or 0) + 1} 项识别超时，平台/handle 未生成')
 
 
+def _placeholder_locator(scope, label):
+    """按 placeholder 定位字段：先完整匹配，再包含匹配（如「请选择{label}」）。
+    使用 Playwright 的 get_by_placeholder，与原 _fill_by_label 的匹配方式一致（会规范化空白与符号）。"""
+    loc = scope.get_by_placeholder(label, exact=True)
+    if loc.count() == 0:
+        loc = scope.get_by_placeholder(label)
+    return loc
+
+
+def _field_in_modal(page, label):
+    """在当前可见弹窗内按 placeholder 找字段（如日期框「开始日期」）。没有弹窗时返回 None，由调用方回退整页。"""
+    modal = page.locator('.arco-modal:visible')
+    if modal.count() == 0:
+        return None
+    loc = modal.last.locator(f'input[placeholder="{label}"]')
+    return loc if loc.count() else None
+
+
+# 日期面板选择器（按顺序尝试，取第一个可见的）。新增日期组件时，只需在此追加已探测确认的选择器。
+# 当前已探测确认：区间面板（「自动履约时间」开始/结束日期）。单日期面板：待有单日期控件时探测后补充。
+DATE_PANEL_SELECTORS = [
+    '.arco-trigger-popup .arco-picker-range-container',  # 区间日期（已探测）
+]
+
+
+def _find_date_panel(page):
+    """返回第一个可见的日期面板定位器；没有则返回 None。"""
+    for sel in DATE_PANEL_SELECTORS:
+        loc = page.locator(f'{sel}:visible')
+        if loc.count():
+            return loc
+    return None
+
+
+def _pick_date(page, label, value):
+    """在日期面板中选择日期（回放用）。value 为 YYYY-MM-DD（草稿按此格式填写）。
+
+    前提：调用前已通过 click 打开该日期框的面板（开始日期/结束日期各一步）。
+    流程：在可见面板中找到与 value 年月一致的月份；年月不一致时点击切换箭头（上一月/下一月）；
+    再点击日期数字对应的单元格。找不到则抛 ExploreError。
+    """
+    import re as _re
+    m = _re.match(r'^(\d{4})-(\d{2})-(\d{2})$', str(value).strip())
+    if not m:
+        raise ExploreError(f'日期「{value}」格式不是 YYYY-MM-DD')
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    # 打开面板：日期框限定在可见弹窗内点击；没有弹窗时才在整页找
+    box = _field_in_modal(page, label)
+    if box is not None and box.first.is_visible():
+        box.first.click(timeout=5000)
+        page.wait_for_timeout(500)
+    # 日期面板为 .arco-trigger-popup 内的 .arco-picker-range-container（已由探测确认）
+    panel = _find_date_panel(page)
+    if panel is None:
+        raise ExploreError(f'日期框「{label}」未弹出已登记的日期面板（DATE_PANEL_SELECTORS）')
+    scope = panel.last
+    # 头部：两个 span.arco-picker-header-label（年、月），拼接成 「2026-11」形式再比较
+    header = scope.locator('.arco-picker-header-title:visible').first  # 文本形如 2026-11
+    for _ in range(24):
+        text = (header.inner_text(timeout=3000) or '').strip()  # 如 2026-11
+        mm = _re.search(r'(\d{4})\D+(\d{1,2})', text)
+        if mm and int(mm.group(1)) == y and int(mm.group(2)) == mo:
+            break
+        if mm and (int(mm.group(1)), int(mm.group(2))) < (y, mo):
+            scope.locator('.arco-picker-header-icon:not(.arco-picker-header-icon-hidden)').nth(-1).click(timeout=5000)
+        else:
+            scope.locator('.arco-picker-header-icon:not(.arco-picker-header-icon-hidden)').nth(1).click(timeout=5000)
+        page.wait_for_timeout(300)
+    else:
+        raise ExploreError(f'日期面板无法切换到 {y}-{mo:02d}')
+    # 当月日期单元格：不带 -disabled / -prev / -next 的 td，文字等于日号
+    cell = scope.locator('div.arco-picker-cell.arco-picker-cell-in-view').filter(has_text=_re.compile(rf'^\s*{d}\s*$'))
+    if cell.count() == 0:
+        raise ExploreError(f'日期面板中找不到 {value}')
+    cell.first.click(timeout=5000)
+    page.wait_for_timeout(300)
+
+
 def _select_option(page, label, value, nth=None):
-    """下拉/级联选择（回放用）：限定在上传弹窗内，按 placeholder 找到字段，点击打开，
+    """下拉/级联选择（回放用）：在当前可见弹窗内（无弹窗则整页）按 placeholder 找到字段，点击打开，
     等待选项出现后点击选项文字（如「游戏」「加拿大(CA)」）。"""
-    modal = page.locator('.arco-modal:visible').filter(has_text='单个上传')
+    modal = page.locator('.arco-modal:visible')
     scope = modal.last if modal.count() else page
-    loc = scope.locator(f'input[placeholder="{label}"]')
+    loc = _placeholder_locator(scope, label)
     if loc.count() == 0:
         raise ExploreError(f'弹窗中找不到下拉字段「{label}」')
     target = loc.nth(int(nth)) if nth is not None else loc.first
@@ -852,7 +930,7 @@ def _select_option(page, label, value, nth=None):
     page.wait_for_timeout(500)
     # 多选/级联：点选后关闭面板，校验所在选择框已显示该值，否则视为未选中
     # 点击弹窗标题栏收起下拉面板（不能用 Escape：下拉已收起时 Escape 会关闭整个弹窗）
-    header = scope.locator('.arco-modal-header') if modal.count() else None
+    header = scope.locator('.arco-modal-header') if modal.count() else None  # 有弹窗时点标题栏收起下拉
     if header is not None and header.count():
         header.first.click(timeout=5000, position={'x': 20, 'y': 10})
     page.wait_for_timeout(400)
@@ -966,6 +1044,9 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
             elif act == 'wait_filled':
                 _wait_filled(page, _sub_ctx(a.get('label') or '', ctx), nth=nth,
                              timeout_ms=int(a.get('timeout_ms') or 20000))
+            elif act == 'pick_date':
+                _pick_date(page, _sub_ctx(a.get('label') or '', ctx),
+                           _sub_ctx(a.get('value') or '', ctx))
             elif act == 'select':
                 _select_option(page, _sub_ctx(a.get('label') or '', ctx),
                                nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs), nth=nth)

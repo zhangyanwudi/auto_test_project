@@ -236,7 +236,58 @@ TOOLS = [
             'description': '用户对要巡检功能的自然语言描述，如「巡检达人管理，验证批量上传后列表出现上传的达人」',
         },
     },
+    {
+        'name': 'case_spec_save',
+        'description': (
+            '保存用户已确认的 requirements（需求文件）。只有上一轮输出了完整草稿，且用户本轮原话为「确认」时才可调用；'
+            '用户修改或回答待确认项时不得调用，必须先重出草稿。名称格式「模块--页面--操作」。'
+        ),
+        'parameters': {
+            'name': '用例名称，格式「模块--页面--操作」',
+            'content': 'requirements 文件全文（Markdown，含「## 页面路径」「## 操作步骤」，可选「## 数据约定」）',
+            'user_reply': '用户本轮原话，必须是「确认」',
+        },
+    },
+    {
+        'name': 'case_spec_explore',
+        'description': (
+            '执行探索：先复用方法库，失败才 AI（无界面）。返回 code：0 成功；2 遇到写入边界待确认；1 失败。'
+            '遇到写入边界时必须先向用户展示待确认步骤，用户确认后再调用 case_spec_confirm_write。'
+        ),
+        'parameters': {
+            'name': '用例名称，格式「模块--页面--操作」',
+            'inputs': '录入参数 JSON 对象，如 {"合同名称": "xxx"}，没有则为 {}',
+        },
+    },
+    {
+        'name': 'case_spec_replay',
+        'description': '按已保存的预期操作 JSON 回放，不调用 AI。写入边界是否执行由确认状态决定。',
+        'parameters': {
+            'name': '用例名称，格式「模块--页面--操作」',
+            'inputs': '录入参数 JSON 对象，没有则为 {}',
+        },
+    },
+    {
+        'name': 'case_spec_confirm_write',
+        'description': (
+            '记录用户对写入边界（提交/保存）的确认。只能在用户本人明确回复「确认」后调用，'
+            '严禁在未经用户确认时调用。'
+        ),
+        'parameters': {
+            'name': '用例名称，格式「模块--页面--操作」',
+            'user_reply': '用户原话，如「确认」',
+        },
+    },
 ]
+
+
+def _read_reference(relative_path):
+    """读取 backend 下的参考文件（Skill 全文）；读取失败返回提示文字，不中断系统提示构建。"""
+    try:
+        return (settings.BASE_DIR / relative_path).read_text(encoding='utf-8')
+    except OSError as exc:
+        logger.warning('无法读取参考文件 %s: %s', relative_path, exc)
+        return f'（参考文件 {relative_path} 读取失败，请提示用户检查服务器文件）'
 
 
 def build_system_prompt():
@@ -274,6 +325,15 @@ def build_system_prompt():
 - 用户消息 `@{key} iOS方块-AB3.5` → 等同于「@{display} iOS方块-AB3.5」
 - 如果后面跟了项目名，提取项目名；如果已上传 Excel 文档，立即调用 {key} 工具
 - 如果没有项目名也没有上传文档，提示用户提供项目名和上传文档""")
+        elif key == 'case-spec':
+            # 基建平台巡检：Skill 全文注入系统提示，保证草稿格式与流程以 case-spec.md 为准
+            skill_text = _read_reference('.claude/references/case-spec.md')
+            trigger_lines.append(f"""### @{key} / @{display} — {display}
+
+接收 `@{key}` 或 `@{display}` 命令，每次都视为全新流程，不沿用之前的草稿或执行结果。
+严格按下方 Skill 全文执行（草稿格式、确认流程、工具调用均以此为准）：
+
+{skill_text}""")
         elif key == 'case-explore':
             trigger_lines.append(f"""### @{key} / @{display} — {display}
 

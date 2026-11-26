@@ -26,3 +26,6 @@ backend/data/auto_file/generated/
 
 # 巡检探索固化的「导航片段」缓存（运行时生成，回放用，不入库）
 backend/data/explore_cache/
+
+# 页面巡检跨 case 缓存（运行时生成，不入库）
+backend/data/page_patrol_cache/

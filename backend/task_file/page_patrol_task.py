@@ -86,13 +86,57 @@ def _load_case(name):
     return mod, name
 
 
-def run_case(name, dry_run=False, upload='', headless=False, order_type=None, chained=False):
+def _run_review_case(mod, dry_run=False, headless=False, order_id=None):
+    """执行「审核后台--订单审核」类 case：自行打开浏览器（无痕、登录态临时注入），调用 mod.run_review。"""
+    from apps.case_govern.case_runner.runner import DEFAULT_START_URL, _inject_explore_login
+    from playwright.sync_api import sync_playwright
+    try:
+        oid = mod.resolve_order_id(order_id)
+    except ValueError as e:
+        print(f'❌ {e}')
+        return 1
+    print(f'Case：{mod.CASE_NAME}（订单ID={oid}，无界面={headless}）')
+    if dry_run:
+        print('✅ dry-run：不打开浏览器')
+        return 0
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=headless, args=[] if headless else ['--start-maximized'])
+        context = browser.new_context(no_viewport=not headless)
+        try:
+            _inject_explore_login(context, DEFAULT_START_URL)
+            page = context.new_page()
+            page.goto(DEFAULT_START_URL, wait_until='domcontentloaded', timeout=30000)
+            from apps.case_govern.case_runner import explorer as ex
+            # 顶部导航由前端异步渲染，domcontentloaded 时还不存在，需等「审核后台」可见后再点击
+            nav = page.get_by_text('审核后台', exact=True).first
+            nav.wait_for(state='visible', timeout=30000)
+            # 「审核后台」是一级菜单，需先 hover 展开子菜单（点击只会 force 生效，且子菜单不出现）
+            nav.hover()
+            page.wait_for_timeout(800)
+            nav.click(force=True)
+            page.wait_for_timeout(1500)
+            ex._click_by_label(page, '订单审核')
+            page.wait_for_timeout(1500)
+            ok, msg = mod.run_review(page, oid)
+            print(('结果：通过 ✅ ' if ok else '结果：失败 ❌ ') + msg)
+            return 0 if ok else 1
+        except Exception as e:  # noqa: BLE001
+            print(f'结果：失败 ❌ 异常：{e}')
+            return 1
+        finally:
+            context.close()
+            browser.close()
+
+
+def run_case(name, dry_run=False, upload='', headless=False, order_type=None, chained=False, order_id=None):
     """执行 case；上传达人成功后，若 case 声明了 CHAIN_NEXT，则写入缓存并调用下一个 case。"""
     mod, name = _load_case(name)
     if mod is None:
         print(f'❌ 未找到 case 文件：{name}')
         print('可选 case：' + '、'.join(sorted(f for f in os.listdir(CASES_DIR) if f.endswith('.py'))))
         return 1
+    if hasattr(mod, 'run_review'):
+        return _run_review_case(mod, dry_run=dry_run, headless=headless, order_id=order_id)
     base = patrol_core.load_json(os.path.join(BACKEND, 'page_patrol', mod.JSON_PATH_IN_EXAMPLES))
     print(f'Case：{mod.CASE_NAME}（保存开关 SAVE_ENABLED={mod.SAVE_ENABLED}）')
     try:
@@ -106,41 +150,191 @@ def run_case(name, dry_run=False, upload='', headless=False, order_type=None, ch
         nickname, expect_type = mod.expected(order_type=order_type, chained=chained)
         post = mod.make_post_check(data, nickname, expect_type)
     code, rep = _run_data(data, dry_run, upload, headless, post_check=post, response_watch=watch)
-    if code == 0 and rep and getattr(mod, 'CHAIN_NEXT', None):
+    # 上传达人成功且校验通过：只把达人名称（唯一标识）写入缓存，供后续创建订单脚本读取，不再串联执行
+    if code == 0 and rep and getattr(mod, 'CACHE_KEY', None) == 'kol_sys' and not dry_run:
         from base_utils.persist_base import PersistBase
         ops = base['pages']['上传达人']['operations']['单个上传']['data']
-        upload_type = ops['其他信息']['达人类型']
-        PersistBase(mod.CACHE_NAME).put(mod.CACHE_KEY, {'nickname': rep['marker'], '达人类型': upload_type})
-        print(f'✅ 已缓存上传结果（唯一标识 {rep["marker"]}，达人类型 {upload_type}），调用 {mod.CHAIN_NEXT}')
-        return run_case(mod.CHAIN_NEXT, dry_run=dry_run, upload=upload, headless=headless, chained=True)
+        upload_type = str(ops['其他信息']['达人类型']).upper()
+        PersistBase(mod.CACHE_NAME, persist_dir=patrol_core.CACHE_DIR).put(
+            mod.CACHE_KEY, {'nickname': rep['marker'], '达人类型': upload_type})
+        print(f'✅ 已缓存达人名称 {rep["marker"]}（达人类型 {upload_type}），未调用创建订单')
     return code
 
 
+def _all_case_files():
+    """全部 case 文件；被其他 case 的 CHAIN_NEXT 指向的 case 不单独执行（由上游串联触发）。"""
+    files = sorted(f for f in os.listdir(CASES_DIR) if f.endswith('.py') and not f.startswith('_'))
+    chained = set()
+    for f in files:
+        mod, _ = _load_case(f)
+        nxt = getattr(mod, 'CHAIN_NEXT', None) if mod else None
+        if nxt:
+            chained.add(os.path.basename(nxt))
+    return [f for f in files if f not in chained]
+
+
 def cmd_case(args):
-    """执行 page_patrol/cases 下的 case 文件：--case 文件名（可带或不带 .py）。"""
-    return run_case(args.case, dry_run=args.dry_run, upload=args.upload, headless=args.headless,
-                    order_type=args.order_type)
+    """执行 page_patrol/cases 下的 case：--case 指定单个；不加参数则全部执行（不调用 AI）。"""
+    if args.case:
+        return run_case(args.case, dry_run=args.dry_run, upload=args.upload, headless=args.no_window,
+                        order_type=args.order_type, order_id=args.order_id)
+    files = _all_case_files()
+    print(f'全部 case（{len(files)} 个）：' + '、'.join(files))
+    failed = []
+    for f in files:
+        print(f'\n===== {f} =====')
+        if run_case(f, dry_run=args.dry_run, upload=args.upload, headless=args.no_window,
+                    order_type=args.order_type) != 0:
+            failed.append(f)
+    print('\n全部 case 结果：' + ('全部通过 ✅' if not failed else '失败 ❌：' + '、'.join(failed)))
+    return 1 if failed else 0
+
+
+def cmd_op_library(args):
+    """查看某页面的方法库（不调用 AI）。"""
+    from page_patrol import store
+    lib = store.load_library(args.module, args.page)
+    if not lib['methods']:
+        print(f'页面「{args.page}」暂无方法（{store.library_path(args.module, args.page)}）')
+        return 0
+    for m in lib['methods']:
+        st = m['stats']
+        rate = st['success'] / (st['success'] + st['fail']) if st['success'] + st['fail'] else 0
+        print(f"{m['id']}  [{m['status']}] {m['action']:<10} {m['target']}  "
+              f"成功 {st['success']} / 失败 {st['fail']}（成功率 {rate:.0%}）  来源 {m['source']}")
+    return 0
+
+
+def cmd_op_prune(args):
+    """人工停用某个方法（置为 disabled，不删除，不调用 AI）。"""
+    from page_patrol import store
+    lib = store.load_library(args.module, args.page)
+    try:
+        m = store.prune(lib, args.method)
+    except KeyError:
+        print(f'❌ 方法 {args.method} 不在页面「{args.page}」的方法库中')
+        return 1
+    store.save_library(args.module, args.page, lib)
+    print(f'✅ 已停用 {m["id"]}（{m["target"]}），未删除，可人工改回 active')
+    return 0
+
+
+def _op_result(code, msg):
+    """0 成功；2 需人工确认（写入边界）；其余失败。"""
+    print(('✅ ' if code == 0 else ('⏸ ' if code == 2 else '❌ ')) + msg)
+    return code
+
+
+def _parse_inputs(text):
+    import json
+    try:
+        obj = json.loads(text or '{}')
+    except ValueError as e:
+        raise SystemExit(f'--inputs 不是合法 JSON：{e}')
+    if not isinstance(obj, dict):
+        raise SystemExit('--inputs 必须是 JSON 对象')
+    return obj
+
+
+def cmd_op_explore(args):
+    """探索：先复用方法库，失败才 AI（无界面，--headed 仅调试）。"""
+    from page_patrol import engine
+    if args.dry_run:
+        from page_patrol import store
+        page, steps = engine.parse_spec(args.spec) if args.spec else (None, [])
+        lib = store.load_library(*engine.library_key(args.goal))
+        for st in steps:
+            cands = store.candidates(lib, st['target'], st['action'])
+            tag = '写入边界' if engine.is_boundary(st) else ''
+            print(f"  步骤 {st['seq']} [{st['action']}] {st['target']} → 候选 {[m['id'] for m in cands] or '无，需 AI'} {tag}")
+        return 0
+    if not args.spec:
+        return _op_result(1, '探索需要 --spec（requirements 文件）')
+    code, msg = engine.explore(args.goal, args.spec, args.plan, inputs=_parse_inputs(args.inputs),
+                               headless=not args.headed, budget_minutes=args.budget_minutes,
+                               log=lambda t: print(t, flush=True))
+    return _op_result(code, msg)
+
+
+def cmd_op_replay(args):
+    """回放预期 JSON，不调用 AI；节点不生效才进入修复。"""
+    from page_patrol import engine
+    code, msg = engine.replay(args.plan, inputs=_parse_inputs(args.inputs), headless=not args.headed,
+                              budget_minutes=args.budget_minutes, log=lambda t: print(t, flush=True))
+    return _op_result(code, msg)
+
+
+def cmd_op_confirm_write(args):
+    """写入边界确认（由 AI 助手在用户确认后调用）：把确认状态写入预期 JSON，不执行任何页面操作。"""
+    from page_patrol import engine
+    plan = engine.confirm_write(args.plan, revoke=args.revoke)
+    pending = plan.get('pending_boundary') or '（无待确认的写入边界）'
+    if args.revoke:
+        return _op_result(0, f'已撤销写入确认：{args.plan}')
+    return _op_result(0, f'已确认写入边界：{args.plan}\n   待确认：{pending}\n'
+                         f'   之后 op explore 续接探索，op replay 会真实执行提交/保存，请确认无误')
 
 
 def main():
     ap = argparse.ArgumentParser(description='页面巡检任务')
-    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub = ap.add_subparsers(dest='cmd')
 
     e = sub.add_parser('explore', help='AI 探索并生成模块 JSON')
     e.add_argument('--goal', required=True, help='目标文字，层级用 -- 分隔')
     e.add_argument('--json', required=True, help='输出模块 JSON 路径')
     e.set_defaults(func=cmd_explore)
 
-    c = sub.add_parser('case', help='执行 page_patrol/cases 下的 case 文件')
-    c.add_argument('--case', required=True, help='case 文件名，如 达人管理-上传达人-单个上传.py')
-    c.add_argument('--dry-run', action='store_true', help='只检查计划，不打开浏览器')
-    c.add_argument('--upload', default='', help='上传文件路径（默认 runner 配置）')
-    c.add_argument('--headless', action='store_true', help='无界面运行（默认可见浏览器）')
-    c.add_argument('--order_type', default=None, choices=['koc', 'kol'], help='创建订单 case 直接执行时必填：koc 或 kol')
-    c.set_defaults(func=cmd_case)
+    # 执行 case 的参数直接放在顶层：page_patrol_task.py --case X.py [--order_type koc] [--no-window]
+    ap.add_argument('--case', default='', help='case 文件名，如 达人管理-达人列表-创建订单.py；不填则全部执行 case（需要配合下面参数时才会用到）')
+    ap.add_argument('--dry-run', action='store_true', help='只检查计划，不打开浏览器')
+    ap.add_argument('--upload', default='', help='上传文件路径（默认 runner 配置）')
+    ap.add_argument('--no-window', action='store_true', help='不显示浏览器窗口运行（默认显示）')
+    ap.add_argument('--order_type', default=None, choices=['koc', 'kol'], help='创建订单 case 直接执行时必填：koc 或 kol')
+    ap.add_argument('--order_id', default=None, help='审核后台订单审核 case：订单ID，不传则取缓存 last_order.order_id')
+
+    op = sub.add_parser('op', help='方法库与预期操作 JSON（AI 探索与回放修复，见 page_patrol/docs/页面巡检方案.md）')
+    opsub = op.add_subparsers(dest='op_cmd', required=True)
+
+    ox = opsub.add_parser('explore', help='探索：先复用方法库，失败才 AI（第二阶段实现）')
+    ox.add_argument('--goal', required=True, help='目标，层级用 -- 分隔')
+    ox.add_argument('--spec', default='', help='需求文件（page_patrol/requirements/ 下的 requirements）')
+    ox.add_argument('--plan', required=True, help='预期操作 JSON 输出路径')
+    ox.add_argument('--budget-minutes', type=float, default=0, help='总时长上限，0 表示不限制')
+    ox.add_argument('--headed', action='store_true', help='仅调试用，AI 探索默认无界面')
+    ox.add_argument('--dry-run', action='store_true', help='只输出将使用的方法与步骤，不开浏览器、不调用 AI')
+    ox.add_argument('--inputs', default='{}', help='调用参数 JSON，如 \'{"合同名称": "x"}\'')
+    ox.set_defaults(func=cmd_op_explore)
+
+    orp = opsub.add_parser('replay', help='按预期 JSON 回放，不调用 AI；节点不生效才修复')
+    orp.add_argument('--plan', required=True)
+    orp.add_argument('--inputs', default='{}')
+    orp.add_argument('--headed', action='store_true', help='仅调试用')
+    orp.add_argument('--budget-minutes', type=float, default=0, help='总时长上限，0 表示不限制')
+    orp.set_defaults(func=cmd_op_replay)
+
+    ol = opsub.add_parser('library', help='查看某页面的方法库')
+    ol.add_argument('--module', required=True, help='模块名，如 达人管理')
+    ol.add_argument('--page', required=True, help='页面名，如 达人列表')
+    ol.set_defaults(func=cmd_op_library)
+
+    opr = opsub.add_parser('prune', help='人工停用某个方法（不删除）')
+    opr.add_argument('--module', required=True)
+    opr.add_argument('--page', required=True)
+    opr.add_argument('--method', required=True, help='方法 ID，如 m_0007')
+    opr.set_defaults(func=cmd_op_prune)
+
+    oc = opsub.add_parser('confirm-write', help='确认写入边界（提交/保存），写入预期 JSON；由 AI 助手在用户确认后调用')
+    oc.add_argument('--plan', required=True)
+    oc.add_argument('--revoke', action='store_true', help='撤销确认')
+    oc.set_defaults(func=cmd_op_confirm_write)
 
     args = ap.parse_args()
-    return args.func(args)
+    if args.cmd:
+        return args.func(args)
+    if args.case:
+        return cmd_case(args)
+    ap.print_help()
+    return 2
 
 
 if __name__ == '__main__':

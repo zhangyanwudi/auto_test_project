@@ -14,9 +14,13 @@ JSON 结构见 page_patrol 目录下的 *.json，核心字段：
 import json
 import os
 import re
+import time
 from datetime import datetime
 
 from apps.case_govern.case_runner import node_cache as nc
+
+# 页面巡检缓存目录（跨 case 传递数据，如上传达人 → 创建订单）：backend/data/page_patrol_cache
+CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'page_patrol_cache')
 
 PATROL_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -240,6 +244,13 @@ def execute(data, upload_path=None, headless=False, post_check=None, response_wa
             payload = None
             if post_check is not None:
                 # 操作之后的业务校验（如订单状态、达人类型、产品组合）；失败则整个 case 失败
+                # 先等待 response_watch 中的接口响应到达（提交后响应可能晚于点击），超时则交给校验报错
+                if response_watch:
+                    deadline = time.time() + 15
+                    while time.time() < deadline and len(captured_items) < len(response_watch):
+                        page.wait_for_timeout(300)
+                    if len(captured_items) < len(response_watch):
+                        print(f'⚠️ 等待接口响应超时，已捕获：{[it["key"] for it in captured_items]}', flush=True)
                 captured = _resolve_captured(captured_items)
                 for k, v in captured.items():
                     print(f'✅ 已捕获接口响应：{k}')

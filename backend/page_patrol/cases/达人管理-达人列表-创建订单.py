@@ -3,9 +3,9 @@
 Case：订单履约 → 创建订单
 
 两种入口：
-  1. 链式：上传达人 case 成功并校验通过后自动调用（chained=True），
-     昵称取上传时的唯一标识 {{user_name}}（从 persist 缓存 last_upload 读取）。
-  2. 直接执行：必须传入 --order_type=koc 或 kol：
+  1. 默认（不加参数，或链式 chained=True）：从共享节点 kol_sys 读取
+     nickname 作为达人昵称，并以 达人类型 作为期望的类型做校验。
+  2. 指定类型：--order_type=koc 或 kol（覆盖缓存中的昵称与类型）：
        koc → 昵称 ZnYan
        kol → 昵称 ZnYan-kol
 
@@ -13,15 +13,17 @@ Case：订单履约 → 创建订单
 operations.创建订单.data，可直接修改。
 
 命令：
-  ./debug_task.sh page_patrol_task.py case --case 订单履约-创建订单.py --order_type=koc
-  ./debug_task.sh page_patrol_task.py case --case 订单履约-创建订单.py --order_type=kol --dry-run
+  ./debug_task.sh page_patrol_task.py case --case 达人管理-达人列表-创建订单.py --order_type=koc
+  ./debug_task.sh page_patrol_task.py case --case 达人管理-达人列表-创建订单.py --order_type=kol --dry-run
 
 流程：筛选达人 → 行内「创建订单」→ 活动/平台/报价 → 右下角「创建订单」（生成草稿进入表单）
       → 循环 5 行（视频类型、产品类型、单支价格、合作年月、受众截图，行内「+」新增）→ 「提交审核」
 """
 import copy
+from datetime import datetime, timedelta, timezone
 
 from base_utils.persist_base import PersistBase
+from page_patrol.patrol_core import CACHE_DIR
 
 # 提交开关：人工确认表单操作无误后改为 True。False 时不点击最终「提交审核」。
 SAVE_ENABLED = True  # 人工确认后再打开（控制最终「提交审核」）
@@ -30,26 +32,31 @@ CASE_NAME = '订单履约-创建订单'
 JSON_PATH_IN_EXAMPLES = 'examples/订单履约.example.json'
 TARGET = '订单履约--创建订单'
 
-# 与上传达人 case 共用的缓存（persist_base）
-CACHE_NAME = 'page_patrol_cache'
-CACHE_KEY_UPLOAD = 'last_upload'
+# 共享节点（persist_base 缓存 kol_sys.json 中的同名键）：达人昵称与达人类型只存这一处
+CACHE_NAME = 'kol_sys'  # 缓存文件：CACHE_DIR/kol_sys.json
+CACHE_KEY_UPLOAD = 'kol_sys'
 
-# 本 case 最近一次提交成功的订单（只保留一个，新运行覆盖旧值）
+# 本 case 最近一次提交成功的订单（只保留一个，新运行覆盖旧值；不重复存昵称与达人类型）
 CACHE_KEY_ORDER = 'last_order'
 
 KOC_NICKNAME = 'ZnYan'
 KOL_NICKNAME = 'ZnYan-kol'
 
 
+def _load_upload_info():
+    """读取共享节点 kol_sys（上传达人写入）：返回 {nickname, 达人类型}。"""
+    info = PersistBase(CACHE_NAME, persist_dir=CACHE_DIR).get(CACHE_KEY_UPLOAD)
+    if not info or not info.get('nickname'):
+        raise ValueError('缓存 kol_sys 中没有上传达人的记录，请先执行「上传达人」case')
+    return info
+
+
 def resolve_nickname(order_type=None, chained=False):
-    """返回本次订单要筛选的达人昵称。"""
-    if chained:
-        info = PersistBase(CACHE_NAME).get(CACHE_KEY_UPLOAD)
-        if not info or not info.get('nickname'):
-            raise ValueError('缓存中没有上传达人的记录，请先执行「上传达人」case')
-        return info['nickname']
+    """返回本次订单要筛选的达人昵称。未指定 order_type 时取缓存 kol_sys.nickname。"""
+    if chained or order_type is None:
+        return _load_upload_info()['nickname']
     if order_type not in ('koc', 'kol'):
-        raise ValueError('直接执行本 case 必须传入 --order_type=koc 或 --order_type=kol')
+        raise ValueError('--order_type 只能是 koc 或 kol')
     return KOC_NICKNAME if order_type == 'koc' else KOL_NICKNAME
 
 
@@ -58,19 +65,30 @@ def build(data, order_type=None, chained=False):
     nickname = resolve_nickname(order_type=order_type, chained=chained)
     data = copy.deepcopy(data)
     data['run'] = {'target': TARGET, 'inputs': {'达人昵称': nickname}, 'filters': {}}
+    # 合作年月：下拉只有近 7 个月，取北京时间当前月的 YYYY-MM
+    data['pages']['达人列表']['operations']['创建订单']['data']['合作年月'] = datetime.now(
+        timezone(timedelta(hours=8))).strftime('%Y-%m')
     op = data['pages']['达人列表']['operations']['创建订单']
     if not SAVE_ENABLED:
         # 关闭提交：去掉最终「提交审核」点击与 verify_row。注意：前面的「创建订单」会生成订单草稿，保留它才能进入表单
         op['steps'] = [s for s in op['steps'] if not (s.get('action') == 'click' and s.get('label') == '提交审核')]
         op['verify_row'] = None
+    else:
+        # 「提交审核」文字同时出现在 DIV 包装层与 BUTTON 上，按文字点击会先命中包装层；
+        # 改为只匹配 button 元素的 css 点击
+        op['steps'] = [
+            {'action': 'click_css', 'selector': 'button:has-text("提交审核")'}
+            if (s.get('action') == 'click' and s.get('label') == '提交审核') else s
+            for s in op['steps']
+        ]
     return data
 
 
 def expected(order_type=None, chained=False):
-    """返回 (达人昵称, 期望的达人类型)。链式调用时取上传达人 case 缓存的昵称与达人类型。"""
-    if chained:
-        info = PersistBase(CACHE_NAME).get(CACHE_KEY_UPLOAD) or {}
-        return info.get('nickname'), str(info.get('达人类型', '')).upper()
+    """返回 (达人昵称, 期望的达人类型)。未指定 order_type 时，两者都取缓存 kol_sys（nickname、达人类型）。"""
+    if chained or order_type is None:
+        info = _load_upload_info()
+        return info['nickname'], str(info.get('达人类型', '')).upper()
     return resolve_nickname(order_type=order_type), order_type.upper()
 
 
@@ -114,7 +132,7 @@ def make_post_check(data, nickname, expect_type):
     2. 进入订单履约列表，按「订单ID」筛选，只校验筛选出来的这一行：
        订单状态=提审阶段、达人类型=期望类型、产品类型=本次提交的产品组合；
        （达人昵称不再校验，订单ID 已唯一确定记录）
-    3. 通过后把订单ID写入缓存（键 last_order，覆盖旧值）。
+    3. 通过后把订单信息写入缓存（键 last_order，覆盖旧值，只含 order_id/status/products）。
 
     依赖 patrol_core.execute 通过 response_watch 捕获该请求，并以 captured 第二参数传入：
     captured[键] = {'request': 请求体 dict, 'response': 响应体 dict}。
@@ -165,9 +183,8 @@ def make_post_check(data, nickname, expect_type):
         if got != products:
             return False, f'订单 {order_id} 产品类型不符：期望 {sorted(products)}，实际 {sorted(got)}', None
 
-        payload = {'order_id': order_id, 'nickname': nickname, 'order_type': expect_type,
-                   'status': status, 'products': sorted(got)}
-        PersistBase(CACHE_NAME).put(CACHE_KEY_ORDER, payload)
+        payload = {'order_id': order_id, 'status': status, 'products': sorted(got)}
+        PersistBase(CACHE_NAME, persist_dir=CACHE_DIR).put(CACHE_KEY_ORDER, payload)
         return True, f'订单 {order_id} 校验通过（提审阶段 / {expect_type} / {len(got)} 个产品），已写入缓存 {CACHE_KEY_ORDER}', payload
     return _check
 

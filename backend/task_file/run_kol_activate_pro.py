@@ -267,9 +267,14 @@ CASES = [
         "check": _check_list_has_data,
     },
     {
-        "name": "投流管理--获取配置--创建状态",
-        "func": lambda api: api.get_adplatform_api_configs_list_data(type='submit_status'),
+        "name": "数据管理--数据维护--拓展补数",
+        "func": lambda api: api.get_expand_backfill_list_data(),
         "check": _check_list_has_data,
+    },
+    {
+        "name": "数据管理--数据维护--数据修复",
+        "func": lambda api: api.get_data_repair_list_data(),
+        "check": _check_list_has_data_by_none,
     },
 ]
 

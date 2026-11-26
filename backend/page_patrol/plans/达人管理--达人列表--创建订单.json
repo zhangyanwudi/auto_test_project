@@ -1,0 +1,80 @@
+{
+  "goal": "达人管理--达人列表--创建订单",
+  "built_at": "2026-11-25 10:39:09",
+  "nodes": [
+    {
+      "seq": 1,
+      "kind": "nav",
+      "page": "达人管理--达人列表",
+      "target": "达人管理",
+      "action": "click",
+      "method_id": "m_0001",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 2,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "达人昵称",
+      "action": "type",
+      "method_id": "m_0002",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 3,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "查询",
+      "action": "click",
+      "method_id": "m_0003",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 4,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "创建订单",
+      "action": "click",
+      "method_id": "m_0004",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 5,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "请输入活动名称搜索",
+      "action": "type",
+      "method_id": "m_0005",
+      "params": {},
+      "scope": "page",
+      "waited_ms": 3
+    },
+    {
+      "seq": 6,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "请选择平台",
+      "action": "select",
+      "method_id": "m_0007",
+      "params": {},
+      "scope": "page",
+      "waited_ms": 6
+    }
+  ],
+  "status": "draft",
+  "write_confirmed": false,
+  "spec": "page_patrol/requirements/达人管理--达人列表--创建订单.md",
+  "library": {
+    "module": "达人管理",
+    "page": "达人列表"
+  },
+  "failed_candidates": {
+    "9": [
+      "m_0004"
+    ]
+  }
+}

@@ -1,0 +1,182 @@
+{
+  "page": "达人列表",
+  "module": "达人管理",
+  "methods": [
+    {
+      "id": "m_0001",
+      "target": "达人管理",
+      "action": "click",
+      "spec": {
+        "label": "达人管理"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 15,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-25 10:35:56"
+      },
+      "created": "2026-11-24 19:07:32"
+    },
+    {
+      "id": "m_0002",
+      "target": "达人昵称",
+      "action": "type",
+      "spec": {
+        "label": "达人昵称",
+        "value": "${inputs.达人昵称}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 15,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-25 10:35:56"
+      },
+      "created": "2026-11-24 19:07:34"
+    },
+    {
+      "id": "m_0003",
+      "target": "查询",
+      "action": "click",
+      "spec": {
+        "label": "查询"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 15,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-25 10:35:56"
+      },
+      "created": "2026-11-24 19:07:35"
+    },
+    {
+      "id": "m_0004",
+      "target": "创建订单",
+      "action": "click",
+      "spec": {
+        "row": "${inputs.达人昵称}",
+        "label": "创建订单"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 16,
+        "fail": 1,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-25 10:35:57"
+      },
+      "created": "2026-11-24 19:07:36"
+    },
+    {
+      "id": "m_0005",
+      "target": "请输入活动名称搜索",
+      "action": "type",
+      "spec": {
+        "label": "请输入活动名称搜索",
+        "value": "${inputs.活动名称}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 13,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-25 10:35:57"
+      },
+      "created": "2026-11-24 19:07:56"
+    },
+    {
+      "id": "m_0006",
+      "target": "请选择平台",
+      "action": "click",
+      "spec": {
+        "label": "请选择平台"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 11,
+        "fail": 3,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-25 10:06:37"
+      },
+      "created": "2026-11-24 19:07:57"
+    },
+    {
+      "id": "m_0007",
+      "target": "平台",
+      "action": "select",
+      "spec": {
+        "label": "平台",
+        "value": "${inputs.平台}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 13,
+        "fail": 1,
+        "consec_locate_fail": 1,
+        "last_used": "2026-11-25 10:36:00"
+      },
+      "created": "2026-11-24 19:08:05"
+    },
+    {
+      "id": "m_0008",
+      "target": "请输入报价",
+      "action": "type",
+      "spec": {
+        "label": "请输入报价",
+        "value": "${inputs.报价}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 12,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-24 21:16:53"
+      },
+      "created": "2026-11-24 19:08:06"
+    },
+    {
+      "id": "m_0009",
+      "target": "创建订单",
+      "action": "click",
+      "spec": {
+        "label": "创建订单"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 5,
+        "fail": 5,
+        "consec_locate_fail": 0,
+        "last_used": "2026-11-24 21:16:54"
+      },
+      "created": "2026-11-24 19:21:58"
+    }
+  ]
+}
