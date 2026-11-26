@@ -76,7 +76,8 @@ except ImportError:
 DEFAULT_DOMAIN = "abtest.youxi123.com"
 
 # 浏览器在 AppleScript 中的应用名（用于「执行 JS」写入 storage）
-# 改为 Google Chrome 后生效；若要切回 GptBrowser，改成 "GPT Chrome"
+# 默认 Google Chrome；命令行可通过 --browser "GPT Chrome" 切换
+BROWSER_CHOICES = ("Google Chrome", "GPT Chrome")
 BROWSER_APP_NAME = "Google Chrome"
 
 CHROME_CDP_PORT = 9222
@@ -781,8 +782,13 @@ def main():
                         help="强制走 AppleScript 写入（storage 默认即此方式，一般无需指定）")
     parser.add_argument("--no-verify", action="store_true",
                         help="写入后不回读验证")
+    parser.add_argument("--browser", default="Google Chrome", choices=BROWSER_CHOICES,
+                        help="AppleScript 执行 JS 时使用的浏览器 (默认: Google Chrome，可选: GPT Chrome)")
 
     args = parser.parse_args()
+
+    global BROWSER_APP_NAME
+    BROWSER_APP_NAME = args.browser
 
     # --db 只对 cookie 有效
     if args.db and args.cache_type != "cookie":

@@ -826,6 +826,90 @@ def _handle_case_spec_tool(tool_name, params, conversation_id=None):
         return f'❌ {e}'
 
 
+def _handle_case_node_write(params, creator=''):
+    """把用户确认过的节点表格写入用例管理（不存在则新建，同名则拒绝覆盖）。返回给用户的文本。
+
+    节点结构：用例根节点（module）→ 分组（module）→ 测试节点（case）→ 预期结果（expect）。
+    """
+    from django.db import transaction
+    from apps.case_govern.models import ZCaseGovernCase, ZCaseGovernCaseNode
+
+    if (params.get('user_reply') or '').strip() != '确认':
+        return '❌ 未获得用户确认（user_reply 必须为「确认」），未写入。'
+    case_name = (params.get('case_name') or '').strip()
+    if not case_name:
+        return '❌ 用例名称不能为空，未写入。'
+    if len(case_name) > 128:
+        return '❌ 用例名称超过 128 字符，未写入。'
+
+    groups = params.get('nodes')
+    if isinstance(groups, str):
+        try:
+            groups = json.loads(groups)
+        except json.JSONDecodeError:
+            return '❌ nodes 不是合法的 JSON，未写入。'
+    if not isinstance(groups, list) or not groups:
+        return '❌ nodes 必须是非空数组，未写入。'
+
+    # 先整体校验，任何一项不合规都不写入，避免写入一半
+    for gi, group in enumerate(groups, 1):
+        if not isinstance(group, dict) or not str(group.get('group', '')).strip():
+            return f'❌ 第 {gi} 个分组缺少 group 名称，未写入。'
+        rows = group.get('rows')
+        if not isinstance(rows, list) or not rows:
+            return f'❌ 分组「{group["group"]}」的 rows 必须是非空数组，未写入。'
+        for ri, row in enumerate(rows, 1):
+            if not isinstance(row, dict) or not str(row.get('测试节点', '')).strip():
+                return f'❌ 分组「{group["group"]}」第 {ri} 行缺少「测试节点」，未写入。'
+
+    # 同名用例已存在则覆盖其节点（不限模块）。多条同名时优先 module 为空的，其次最近更新的。
+    matches = list(ZCaseGovernCase.objects.filter(case_name=case_name).order_by('-update_time', '-id'))
+    matches.sort(key=lambda c: c.module != '')  # 稳定排序：module 为空的排在前面
+    target = matches[0] if matches else None
+
+    row_count = 0
+    with transaction.atomic():
+        if target is None:
+            case = ZCaseGovernCase.objects.create(case_name=case_name, module='', creator=creator)
+            root = ZCaseGovernCaseNode.objects.create(
+                case=case, parent=None, node_type='module', title=case_name, sort_order=0,
+            )
+            action = '新建'
+        else:
+            # 覆盖：保留主节点（根节点），只删除主节点下的子节点（级联删除其全部后代）
+            case = target
+            root = ZCaseGovernCaseNode.objects.filter(case=case, parent=None).order_by('sort_order', 'id').first()
+            if root is None:
+                root = ZCaseGovernCaseNode.objects.create(
+                    case=case, parent=None, node_type='module', title=case_name, sort_order=0,
+                )
+            else:
+                ZCaseGovernCaseNode.objects.filter(case=case, parent=root).delete()
+            case.save(update_fields=['update_time'])
+            action = '覆盖'
+        for gi, group in enumerate(groups):
+            group_node = ZCaseGovernCaseNode.objects.create(
+                case=case, parent=root, node_type='module',
+                title=str(group['group']).strip(), sort_order=gi,
+            )
+            for ri, row in enumerate(group['rows']):
+                number = str(row.get('编号', '') or '').strip()
+                text = str(row['测试节点']).strip()
+                row_node = ZCaseGovernCaseNode.objects.create(
+                    case=case, parent=group_node, node_type='case',
+                    title=f'{number} {text}'.strip(), sort_order=ri,
+                )
+                row_count += 1
+                expect = str(row.get('预期结果', '') or '').strip()
+                if expect:
+                    ZCaseGovernCaseNode.objects.create(
+                        case=case, parent=row_node, node_type='expect',
+                        title=expect, sort_order=0,
+                    )
+
+    return f'✅ 已{action}用例「{case_name}」（id {case.id}）：{len(groups)} 个分组，{row_count} 条测试节点。'
+
+
 def _format_case_explore_report(result):
     """把巡检试运行结果格式化成给用户看的报告文本。"""
     spec = result.get('spec') or ''
@@ -1061,6 +1145,14 @@ def chat(request):
         logger.error('调用 %s 失败: %s', model_provider, e)
         return JsonResponse({'code': 500, 'message': str(e)}, status=500)
 
+    # 网关返回空内容（content 为空或 None）时，直接给出可读提示，避免 re 解析 None 报 500
+    if not isinstance(reply, str) or not reply.strip():
+        logger.warning('AI 回复为空，provider=%s model=%s', model_provider, active_model)
+        return JsonResponse({
+            'code': 500,
+            'message': 'AI 未返回内容（可能是上下文过长或网关拒绝），请缩短对话或稍后重试',
+        }, status=500)
+
     # 7. 检测并处理 TOOL_CALL
     all_calls = parse_all_tool_calls(reply)
     hot_update_calls = [(n, p) for n, p in all_calls if n == 'hot_update_test' and p]
@@ -1145,6 +1237,11 @@ def chat(request):
             reply = _execute_single_hot_update_test(
                 tool_params, reply, context_messages
             )
+
+        elif tool_name == 'case_node_write':
+            # 用例管理：把确认过的节点表格写入用例（不存在则新建）
+            from apis.case_govern.views import _current_user_name
+            reply = _handle_case_node_write(tool_params or {}, creator=_current_user_name(request))
 
         elif tool_name and tool_name.startswith('case_spec_'):
             # 基建平台巡检（@基建平台巡检）：保存 requirements、探索、回放、写入边界确认

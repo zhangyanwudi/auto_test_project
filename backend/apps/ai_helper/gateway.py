@@ -112,6 +112,11 @@ def call_agent_gateway(messages, model=None):
         resp.raise_for_status()
         data = resp.json()
         reply = extract_reply(data)
+        if not reply:
+            # 记录原始响应结构（不含完整内容），便于定位网关为何返回空
+            logger.warning('智能体网关回复为空，响应顶层字段=%s, finish_reason=%s',
+                           list(data.keys()) if isinstance(data, dict) else type(data).__name__,
+                           (data.get('choices') or [{}])[0].get('finish_reason') if isinstance(data, dict) else None)
         logger.info('智能体网关返回成功, 回复长度: %d', len(reply) if reply else 0)
         return reply
     except requests.exceptions.Timeout:
