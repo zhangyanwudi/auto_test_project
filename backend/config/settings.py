@@ -4,6 +4,13 @@ Django settings for auto_test_project backend.
 import os
 from pathlib import Path
 
+# 使用 PyMySQL 替代 mysqlclient，无需安装 MySQL 开发库。
+# 放在 settings 而非 config/__init__.py：settings 只在 Django 启动时加载，
+# 这样单独 import config 下的非 Django 模块（如巡检用例）不会被迫依赖 pymysql。
+import pymysql
+
+pymysql.install_as_MySQLdb()
+
 from base_utils.network_utils import get_local_ip
 from base_utils.config_base import load_page_config
 
