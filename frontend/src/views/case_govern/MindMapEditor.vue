@@ -164,7 +164,7 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted, provide, nextTi
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Bottom, Delete } from '@element-plus/icons-vue'
 import { fetchMindTree, saveMindTree, updateNodeExecResult } from '../../api/case_govern/caseGovern.js'
-import { mergeTrees, treeContentEqual, collectNodes, applyServerIds, ensureNodeKeys } from './mergeUtils.js'
+import { mergeTrees, treeContentEqual, treeShapeEqual, collectNodes, applyServerIds, ensureNodeKeys } from './mergeUtils.js'
 import { copiedNode } from './mindClipboard.js'
 import MindNode from './MindNode.vue'
 
@@ -791,11 +791,15 @@ async function doSave(silent = false, baseVersion) {
 }
 
 /**
- * 保存成功后采用服务端树：内容一致时回写 id，并把三方合并基准更新为服务端树。
- * 内容不一致（无法可靠对齐）时不做处理，保留原状。
+ * 保存成功后采用服务端树：结构与提交树一致时按先序位置回写 id，并把三方合并基准更新为服务端树。
+ * 结构不一致（服务端未按提交落库）时不做处理，保留原状。
+ *
+ * 注意：不能用 treeContentEqual 作为回写前提。服务端会做标题归一（如空标题→「未命名」、
+ * 首尾空格 strip），只要有一处细微差异，本地就会长期持有临时 id；下次保存失败重试触发
+ * 三方合并时，同一节点会被当成「服务端新增 + 本地新增」各保留一份（父节点下出现两个同名节点）。
  */
 function adoptSavedTree(sent, liveNodes, serverTree) {
-  if (!serverTree || !treeContentEqual(sent, serverTree)) return
+  if (!serverTree || !treeShapeEqual(sent, serverTree)) return
   applyServerIds(liveNodes, collectNodes(serverTree))
   baseSnapshot.value = JSON.parse(JSON.stringify(serverTree))
 }

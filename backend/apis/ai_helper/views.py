@@ -20,6 +20,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from apps.ai_helper import chat_store
 from apps.ai_helper.gateway import call_agent_gateway, load_config as load_gateway_config
 from apps.llm.gateway import call_ollama_chat, list_ollama_models
 from apps.ai_helper.models import AiConversation, AiMessage
@@ -820,204 +821,60 @@ def _handle_case_spec_tool(tool_name, params, conversation_id=None):
         if tool_name == 'case_spec_confirm_write':
             res = assistant.confirm_write(name, params.get('user_reply', ''))
             return f'✅ 已记录写入确认：{name}（待确认步骤：{res["pending_boundary"] or "无"}）'
+        if tool_name == 'case_spec_gen_case':
+            res = assistant.gen_case(name)
+            return (f'✅ 已生成巡检脚本：cases/{name}.py（{res["steps"]} 个步骤，'
+                    f'写入边界 {res["boundary_steps"]} 个，默认不执行；数据见 examples/{name}.json）')
         return f'❌ 未知工具：{tool_name}'
     except Exception as e:  # noqa: BLE001
         logger.error('case_spec 工具 %s 失败: %s', tool_name, e)
         return f'❌ {e}'
 
 
-def _handle_case_node_write(params, creator=''):
-    """把用户确认过的节点表格写入用例管理（不存在则新建，同名则拒绝覆盖）。返回给用户的文本。
-
-    节点结构：用例根节点（module）→ 分组（module）→ 测试节点（case）→ 预期结果（expect）。
-    """
-    from django.db import transaction
-    from apps.case_govern.models import ZCaseGovernCase, ZCaseGovernCaseNode
-
-    if (params.get('user_reply') or '').strip() != '确认':
-        return '❌ 未获得用户确认（user_reply 必须为「确认」），未写入。'
-    case_name = (params.get('case_name') or '').strip()
-    if not case_name:
-        return '❌ 用例名称不能为空，未写入。'
-    if len(case_name) > 128:
-        return '❌ 用例名称超过 128 字符，未写入。'
-
-    groups = params.get('nodes')
-    if isinstance(groups, str):
-        try:
-            groups = json.loads(groups)
-        except json.JSONDecodeError:
-            return '❌ nodes 不是合法的 JSON，未写入。'
-    if not isinstance(groups, list) or not groups:
-        return '❌ nodes 必须是非空数组，未写入。'
-
-    # 先整体校验，任何一项不合规都不写入，避免写入一半
-    for gi, group in enumerate(groups, 1):
-        if not isinstance(group, dict) or not str(group.get('group', '')).strip():
-            return f'❌ 第 {gi} 个分组缺少 group 名称，未写入。'
-        rows = group.get('rows')
-        if not isinstance(rows, list) or not rows:
-            return f'❌ 分组「{group["group"]}」的 rows 必须是非空数组，未写入。'
-        for ri, row in enumerate(rows, 1):
-            if not isinstance(row, dict) or not str(row.get('测试节点', '')).strip():
-                return f'❌ 分组「{group["group"]}」第 {ri} 行缺少「测试节点」，未写入。'
-
-    # 同名用例已存在则覆盖其节点（不限模块）。多条同名时优先 module 为空的，其次最近更新的。
-    matches = list(ZCaseGovernCase.objects.filter(case_name=case_name).order_by('-update_time', '-id'))
-    matches.sort(key=lambda c: c.module != '')  # 稳定排序：module 为空的排在前面
-    target = matches[0] if matches else None
-
-    row_count = 0
-    with transaction.atomic():
-        if target is None:
-            case = ZCaseGovernCase.objects.create(case_name=case_name, module='', creator=creator)
-            root = ZCaseGovernCaseNode.objects.create(
-                case=case, parent=None, node_type='module', title=case_name, sort_order=0,
-            )
-            action = '新建'
-        else:
-            # 覆盖：保留主节点（根节点），只删除主节点下的子节点（级联删除其全部后代）
-            case = target
-            root = ZCaseGovernCaseNode.objects.filter(case=case, parent=None).order_by('sort_order', 'id').first()
-            if root is None:
-                root = ZCaseGovernCaseNode.objects.create(
-                    case=case, parent=None, node_type='module', title=case_name, sort_order=0,
-                )
-            else:
-                ZCaseGovernCaseNode.objects.filter(case=case, parent=root).delete()
-            case.save(update_fields=['update_time'])
-            action = '覆盖'
-        for gi, group in enumerate(groups):
-            group_node = ZCaseGovernCaseNode.objects.create(
-                case=case, parent=root, node_type='module',
-                title=str(group['group']).strip(), sort_order=gi,
-            )
-            for ri, row in enumerate(group['rows']):
-                number = str(row.get('编号', '') or '').strip()
-                text = str(row['测试节点']).strip()
-                row_node = ZCaseGovernCaseNode.objects.create(
-                    case=case, parent=group_node, node_type='case',
-                    title=f'{number} {text}'.strip(), sort_order=ri,
-                )
-                row_count += 1
-                expect = str(row.get('预期结果', '') or '').strip()
-                if expect:
-                    ZCaseGovernCaseNode.objects.create(
-                        case=case, parent=row_node, node_type='expect',
-                        title=expect, sort_order=0,
-                    )
-
-    return f'✅ 已{action}用例「{case_name}」（id {case.id}）：{len(groups)} 个分组，{row_count} 条测试节点。'
-
-
-def _format_case_explore_report(result):
-    """把巡检试运行结果格式化成给用户看的报告文本。"""
-    spec = result.get('spec') or ''
-    error = result.get('error')
-    steps = result.get('steps') or []
-    passed = result.get('passed', 0)
-    failed = result.get('failed', 0)
-    total = result.get('total', 0)
-    log_path = result.get('log_path') or ''
-
-    lines = []
-
-    if error:
-        # 探索失败：页面只显示失败原因 + 排查日志路径，不展示盲写草稿
-        lines.append('❌ 巡检失败：AI 未能在页面上完成目标')
-        lines.append(f'原因：{error}')
-        if log_path:
-            lines.append(f'🔍 排查日志：{log_path}')
-        return '\n'.join(lines)
-
-    lines.append(f'🧪 试运行结果：通过 {passed} / 失败 {failed} / 共 {total} 步')
-    lines.append('')
-    for s in steps:
-        icon = '✅' if s.get('status') == 'pass' else '❌'
-        node = s.get('node_title') or ''
-        msg = s.get('message') or ''
-        lines.append(
-            f"{icon} {node}，结果 {'✅ 通过' if s.get('status') == 'pass' else '❌ 失败'}"
-            + (f'：{msg}' if msg and s.get('status') != 'pass' else '')
-        )
-    lines.append('')
-    if log_path:
-        lines.append(f'🔍 探索日志：{log_path}')
-    lines.append('👉 回复「确认固化」将该规范保存为用例；或重新发送 @巡检基建平台 重新生成。')
-    return '\n'.join(lines)
-
-
-def _try_solidify_from_conversation(user, conv):
-    """尝试从对话历史中提取「巡检规范草稿」并固化为用例（供「确认固化」触发）。
-
-    从最近的 assistant 消息里解析出 spec（含【precondition】/【step】/【result】），
-    用例名取对话标题（空则回退为「巡检用例」）。
-
-    :return: (ok, data|error_msg)。ok 为 True 时 data 为 {'id': ..., 'case_name': ...}。
-    """
-    import re
-
-    last_assistant = AiMessage.objects.filter(
-        conversation=conv, role='assistant'
-    ).order_by('-id').first()
-    if not last_assistant:
-        return False, '当前对话里还没有巡检规范草稿，请先发送 @巡检基建平台 生成一份'
-
-    spec = last_assistant.content or ''
-    if '【precondition】' not in spec or ('【step】' not in spec and '【result】' not in spec):
-        return False, '最近一条回复里没有完整的巡检规范草稿（缺少 precondition/step/result）'
-
-    # 去掉报告里的「📋 巡检规范草稿」「🧪 试运行结果」等排版前后缀，仅保留规范文本。
-    # 从【precondition】开始，到「🧪 试运行结果」「🔍 探索日志」「👉 回复」等报告尾缀之前结束，
-    # 避免把「试运行结果/日志/提示」误当成 result 节点。
-    match = re.search(r'【precondition】.*', spec, re.DOTALL)
-    spec_text = match.group(0) if match else spec
-    spec_text = re.split(r'🧪\s*试运行结果|🔍\s*探索日志|👉\s*回复', spec_text)[0].rstrip()
-
-    # 用例名固定为「巡检基建平台」；目标描述取对话里第一条用户消息（用于解析模块/子功能/功能点层级）
-    case_name = '巡检基建平台'
-    first_user = AiMessage.objects.filter(conversation=conv, role='user').order_by('id').first()
-    goal = (first_user.content or '') if first_user else ''
-
-    from apis.case_govern.case_runner.views import _do_solidify
-    return _do_solidify(case_name, spec_text, creator=(user.user_cn_name or user.user_name), goal=goal)
-
-
 def trim_context_messages(context_messages):
     """
-    截断历史消息，本地模型与远端网关共用同一套规则：
+    截断历史消息，本地模型与远端网关共用同一套规则（见 apps.ai_helper.chat_store）：
     只保留最近 N 条（N 取 settings.OLLAMA_MAX_CONTEXT_MESSAGES，默认 50），
     且总字符数不超过 50000，始终保留最新的消息（最早的先被丢弃）。
     开头的 system 消息不计入截断，原样保留。
     """
-    head = []
-    if context_messages and context_messages[0].get('role') == 'system':
-        head = context_messages[:1]
-        context_messages = context_messages[1:]
-
     max_messages = int(getattr(settings, 'OLLAMA_MAX_CONTEXT_MESSAGES', 50) or 50)
-    max_chars = 50000
-    if len(context_messages) > max_messages:
-        context_messages = context_messages[-max_messages:]
-        logger.info('历史消息截断至最近 %d 条', max_messages)
-    total_chars = sum(len(m.get('content', '')) for m in context_messages)
-    if total_chars > max_chars:
-        trimmed = []
-        running = 0
-        for m in reversed(context_messages):
-            mc = len(m.get('content', ''))
-            if running + mc > max_chars and trimmed:
-                break
-            trimmed.insert(0, m)
-            running += mc
-        context_messages = trimmed
-        logger.info('历史消息字符数截断 %d → %d', total_chars, running)
-    return head + context_messages
+    return chat_store.trim_context(context_messages, max_messages=max_messages, max_chars=50000)
 
 
+_CASE_SPEC_DESC_RE = re.compile(r'^@(?:基建平台巡检|case-spec)\s+(.+)$', re.S)
+
+
+def _run_case_spec_from_description(description, conv):
+    """@基建平台巡检 <描述> 的执行入口：调用 page_patrol.description_flow，返回给用户的完整回复。"""
+    from page_patrol import description_flow
+
+    def call_ai(messages):
+        return call_agent_gateway(messages)
+
+    def progress(text):
+        _save_assistant_message_in_thread(conv.id, text)
+
+    try:
+        out = description_flow.run(description, call_ai, progress=progress)
+    except (ValueError, RuntimeError) as e:
+        logger.error('基建平台巡检（描述）失败: %s', e)
+        return f'❌ {e}'
+    lines = [_format_case_spec_result('探索', out['explore'])]
+    if out['replay'] is not None:
+        lines.append(_format_case_spec_result('回放', out['replay']))
+    if out['case']:
+        c = out['case']
+        lines.append(f'🧩 已生成巡检脚本：cases/{out["name"]}.py（{c["steps"]} 个步骤，写入边界 '
+                     f'{c["boundary_steps"]} 个，默认不执行；数据见 examples/{out["name"]}.json）')
+    elif out['case_error']:
+        lines.append(f'⚠️ 未生成巡检脚本：{out["case_error"]}')
+    return '\n'.join(lines)
+
+
+@require_valid_token
 @csrf_exempt
 @require_http_methods(['POST'])
-@require_valid_token
 def chat(request):
     """
     发送消息并获取 AI 回复。
@@ -1078,16 +935,11 @@ def chat(request):
     #    不以 @ 开头的消息（如回复行号"20"）则保留完整历史上下文。
     is_at_command = message.startswith('@')  # 截取后，@ 命令一定位于开头
 
-    # 6.1 「确认固化」：用户回复「确认固化」「回复 确认固化」等含「固化」字样时，
-    #     把对话里最新的巡检规范草稿固化为用例。不走 AI 网关，直接本地解析 + 建树。
-    #     用「包含『固化』」判断（而非精确匹配），兼容「回复固化」「确认固化xxx」等输入。
-    if not is_at_command and ('固化' in message or message.strip() == '确认保存'):
-        ok, result = _try_solidify_from_conversation(user, conv)
-        if ok:
-            reply = f'✅ 已固化用例「{result["case_name"]}」（ID={result["id"]}）'
-        else:
-            reply = f'⚠️ 固化失败：{result}'
-        logger.info('「确认固化」处理完成：ok=%s, result=%s', ok, result)
+    # 6.2 「@基建平台巡检 <描述>」：描述驱动，一条流水线完成 草稿 → 保存 → 探索 → 预期 JSON / 方法库 → 生成脚本
+    #     不走多轮「确认」流程；仅「@基建平台巡检」且无描述时仍走原来的草稿对话。
+    desc_m = _CASE_SPEC_DESC_RE.match(message)
+    if desc_m and model_provider != 'local':
+        reply = _run_case_spec_from_description(desc_m.group(2).strip(), conv)
         save_assistant_message(conv, reply)
         conv.save(update_fields=['update_time'])
         return JsonResponse({
@@ -1097,7 +949,7 @@ def chat(request):
                 'reply': reply,
                 'title': conv.title,
                 'model_provider': model_provider,
-                'model': model_provider,
+                'model': getattr(settings, 'OLLAMA_MODEL', None) if model_provider == 'local' else load_gateway_config().get('model', 'unknown'),
             },
         })
 
@@ -1252,11 +1104,6 @@ def chat(request):
                 tool_params, reply, context_messages
             )
 
-        elif tool_name == 'case_node_write':
-            # 用例管理：把确认过的节点表格写入用例（不存在则新建）
-            from apis.case_govern.views import _current_user_name
-            reply = _handle_case_node_write(tool_params or {}, creator=_current_user_name(request))
-
         elif tool_name and tool_name.startswith('case_spec_'):
             # 基建平台巡检（@基建平台巡检）：保存 requirements、探索、回放、写入边界确认
             reply = _handle_case_spec_tool(tool_name, tool_params or {}, conversation_id=conv.id)
@@ -1301,42 +1148,6 @@ def chat(request):
                          f'请回复「{_CASE_SPEC_CONFIRM_TEXT}」执行，或发送「探索 <草稿名>」指定其他草稿。')
             else:
                 reply = '没有已保存的草稿。请先在 @基建平台巡检 中确认保存草稿。'
-
-        elif tool_name == 'case_explore' and tool_params:
-            # 巡检基建平台 + 试运行
-            description = tool_params.get('description', '')
-            try:
-                from apps.case_govern.case_runner.runner import run_explore
-
-                # 进度回报：把每步关键动作落库成 assistant 消息，前端轮询即可实时看到卡在哪一步。
-                # 注意：run_explore 在 sync_playwright 的事件循环内执行回调，此时 Django 同步 ORM
-                # 会抛 SynchronousOnlyOperation（"async context"），因此落库必须放到独立线程，
-                # 并 close 主线程连接、在线程内新建独立连接，绕开 async context 检测。
-                def _save_progress_in_thread(conversation_id, text):
-                    def _do():
-                        from django.db import connection
-                        connection.close()
-                        try:
-                            AiMessage.objects.create(
-                                conversation_id=conversation_id, role='assistant', content=text
-                            )
-                        finally:
-                            connection.close()
-                    t = threading.Thread(target=_do, daemon=True)
-                    t.start()
-                    t.join(timeout=5)
-
-                def _progress(text):
-                    _save_progress_in_thread(conv.id, text)
-
-                _save_progress_in_thread(conv.id, '🔍 开始巡检，正在探索页面…')
-                explore_result = run_explore(description, on_progress=_progress)
-                reply = _format_case_explore_report(explore_result)
-                logger.info('巡检试运行完成: passed=%s failed=%s',
-                            explore_result.get('passed'), explore_result.get('failed'))
-            except Exception as e:  # noqa: BLE001
-                logger.error('巡检试运行失败: %s', e)
-                reply = f'❌ 巡检试运行失败：{e}'
 
         elif not is_at_command and _is_in_hot_update_flow(conv):
             # ★ 关键修复：AI 没有生成 TOOL_CALL，但对话处于热更测试流程中。

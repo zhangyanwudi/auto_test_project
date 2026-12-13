@@ -1,0 +1,601 @@
+{
+  "page": "上传达人",
+  "module": "达人管理",
+  "methods": [
+    {
+      "id": "m_0001",
+      "target": "上传达人",
+      "action": "click",
+      "spec": {
+        "label": "上传达人"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:24"
+      }
+    },
+    {
+      "id": "m_0002",
+      "target": "repeat",
+      "action": "repeat",
+      "spec": {
+        "over": "平台账号",
+        "steps": [
+          {
+            "action": "type",
+            "label": "粘贴主页链接，自动识别平台",
+            "value": "${item.链接}",
+            "nth": "${index}"
+          },
+          {
+            "action": "recognize",
+            "label": "粘贴主页链接，自动识别平台",
+            "nth": "${index}"
+          },
+          {
+            "action": "click",
+            "label": "添加平台账号",
+            "except_last": true
+          }
+        ]
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0003",
+      "target": "repeat",
+      "action": "repeat",
+      "spec": {
+        "over": "联系方式",
+        "steps": [
+          {
+            "action": "type",
+            "label": "请输入",
+            "value": "${item.值}",
+            "nth": "${index}"
+          }
+        ]
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0004",
+      "target": "达人所在地",
+      "action": "select",
+      "spec": {
+        "label": "达人所在地",
+        "value": "${data.其他信息.达人所在地}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0005",
+      "target": "达人语言",
+      "action": "select",
+      "spec": {
+        "label": "达人语言",
+        "value": "${data.其他信息.达人语言}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0006",
+      "target": "性别",
+      "action": "select",
+      "spec": {
+        "label": "性别",
+        "value": "${data.其他信息.性别}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0007",
+      "target": "受众地区",
+      "action": "select",
+      "spec": {
+        "label": "受众地区",
+        "value": "${data.其他信息.受众地区}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0008",
+      "target": "达人类型",
+      "action": "select",
+      "spec": {
+        "label": "达人类型",
+        "value": "${data.其他信息.达人类型}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0009",
+      "target": "达人标签",
+      "action": "select",
+      "spec": {
+        "label": "达人标签",
+        "value": "${data.其他信息.达人标签}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0010",
+      "target": "打折标签",
+      "action": "select",
+      "spec": {
+        "label": "打折标签",
+        "value": "${data.其他信息.打折标签}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0011",
+      "target": "选填，仅中英文/数字，最长 20 字",
+      "action": "type",
+      "spec": {
+        "label": "选填，仅中英文/数字，最长 20 字",
+        "value": "${data.自定义标签}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0012",
+      "target": "选填，备注信息",
+      "action": "type",
+      "spec": {
+        "label": "选填，备注信息",
+        "value": "${data.备注}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0013",
+      "target": "保存",
+      "action": "click",
+      "spec": {
+        "label": "保存"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 1,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:53:03"
+      }
+    },
+    {
+      "id": "m_0014",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "type",
+      "spec": {
+        "label": "粘贴主页链接，自动识别平台",
+        "value": "https://www.tiktok.com/@{{user_name}}",
+        "nth": 0
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:24"
+      }
+    },
+    {
+      "id": "m_0015",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "recognize",
+      "spec": {
+        "label": "粘贴主页链接，自动识别平台",
+        "nth": 0
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:27"
+      }
+    },
+    {
+      "id": "m_0016",
+      "target": "添加平台账号",
+      "action": "click",
+      "spec": {
+        "label": "添加平台账号"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 4,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:30"
+      }
+    },
+    {
+      "id": "m_0017",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "type",
+      "spec": {
+        "label": "粘贴主页链接，自动识别平台",
+        "value": "https://www.youtube.com/@{{user_name}}",
+        "nth": 1
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:28"
+      }
+    },
+    {
+      "id": "m_0018",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "recognize",
+      "spec": {
+        "label": "粘贴主页链接，自动识别平台",
+        "nth": 1
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:29"
+      }
+    },
+    {
+      "id": "m_0019",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "type",
+      "spec": {
+        "label": "粘贴主页链接，自动识别平台",
+        "value": "https://www.instagram.com/{{user_name}}",
+        "nth": 2
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:30"
+      }
+    },
+    {
+      "id": "m_0020",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "recognize",
+      "spec": {
+        "label": "粘贴主页链接，自动识别平台",
+        "nth": 2
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:46"
+      }
+    },
+    {
+      "id": "m_0021",
+      "target": "请输入",
+      "action": "type",
+      "spec": {
+        "label": "请输入",
+        "value": "{{user_name}}@example.com",
+        "nth": 0
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:46"
+      }
+    },
+    {
+      "id": "m_0022",
+      "target": "达人所在地",
+      "action": "select",
+      "spec": {
+        "label": "达人所在地",
+        "value": "加拿大(CA)"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:49"
+      }
+    },
+    {
+      "id": "m_0023",
+      "target": "达人语言",
+      "action": "select",
+      "spec": {
+        "label": "达人语言",
+        "value": "英语"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:51"
+      }
+    },
+    {
+      "id": "m_0024",
+      "target": "性别",
+      "action": "select",
+      "spec": {
+        "label": "性别",
+        "value": "女"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:53"
+      }
+    },
+    {
+      "id": "m_0025",
+      "target": "受众地区",
+      "action": "select",
+      "spec": {
+        "label": "受众地区",
+        "value": "加拿大(CA)"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:56"
+      }
+    },
+    {
+      "id": "m_0026",
+      "target": "达人类型",
+      "action": "select",
+      "spec": {
+        "label": "达人类型",
+        "value": "KOC"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:56"
+      }
+    },
+    {
+      "id": "m_0027",
+      "target": "达人标签",
+      "action": "select",
+      "spec": {
+        "label": "达人标签",
+        "value": "中重度游戏"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:52:59"
+      }
+    },
+    {
+      "id": "m_0028",
+      "target": "打折标签",
+      "action": "select",
+      "spec": {
+        "label": "打折标签",
+        "value": "正常不打折"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:53:01"
+      }
+    },
+    {
+      "id": "m_0029",
+      "target": "选填，仅中英文/数字，最长 20 字",
+      "action": "type",
+      "spec": {
+        "label": "选填，仅中英文/数字，最长 20 字",
+        "value": "AutoTest"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:53:02"
+      }
+    },
+    {
+      "id": "m_0030",
+      "target": "选填，备注信息",
+      "action": "type",
+      "spec": {
+        "label": "选填，备注信息",
+        "value": "自动化巡检测试数据"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 2,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-09 14:53:02"
+      }
+    }
+  ]
+}

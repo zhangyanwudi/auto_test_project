@@ -86,9 +86,10 @@ async function onDialogOpen() {
 async function onSend({ message, fileIds, onReply, onError }) {
   sending.value = true
 
-  // 巡检命令（@巡检基建平台 / @case-explore）：发送期间轮询对话消息，实时展示每步进度，
+  // 基建平台巡检（@基建平台巡检 / @case-spec）及其纯文本指令（探索 / 确认探索 / 回放）：
+  // 后端会逐步落库进度消息，发送期间轮询对话消息，实时展示每步进度，
   // 避免探索耗时较长时页面长时间无反馈，也不知道卡在哪一步。
-  const isExplore = /^@(巡检基建平台|case-explore)/.test((message || '').trim())
+  const isExplore = /^(@(基建平台巡检|case-spec)|探索(\s|$)|确认探索$|回放(\s|$))/.test((message || '').trim())
   let pollTimer = null
   let shownCount = 0
 

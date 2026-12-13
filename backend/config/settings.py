@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     'apps.case_govern.apps.CaseGovernConfig',  # 用例管理
     'apps.db_table_note.apps.DbTableNoteConfig',  # 数据库表备注
     'apps.llm.apps.LlmConfig',  # 本地LLM（Ollama）
+    'apps.patrol.apps.PatrolConfig',  # 页面AI巡检工作台
 ]
 
 MIDDLEWARE = [

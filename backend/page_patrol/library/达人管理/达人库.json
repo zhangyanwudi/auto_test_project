@@ -1,0 +1,84 @@
+{
+  "page": "达人库",
+  "module": "达人管理",
+  "methods": [
+    {
+      "id": "m_0001",
+      "target": "达人管理",
+      "action": "click",
+      "spec": {
+        "label": "达人管理"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 1,
+        "fail": 6,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-13 15:44:39"
+      },
+      "created": "2026-12-09 11:07:00"
+    },
+    {
+      "id": "m_0002",
+      "target": "达人库",
+      "action": "click",
+      "spec": {
+        "label": "达人库"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 2,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-13 14:44:06"
+      },
+      "created": "2026-12-12 17:35:03"
+    },
+    {
+      "id": "m_0003",
+      "target": "达人昵称",
+      "action": "type",
+      "spec": {
+        "label": "达人昵称",
+        "value": "${inputs.达人昵称}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 13,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-13 15:44:38"
+      },
+      "created": "2026-12-12 17:35:10"
+    },
+    {
+      "id": "m_0004",
+      "target": "",
+      "action": "click",
+      "locator": {
+        "by": "visible_text"
+      },
+      "spec": {},
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 31,
+        "fail": 3,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-13 16:08:04"
+      },
+      "created": "2026-12-13 14:39:09"
+    }
+  ]
+}

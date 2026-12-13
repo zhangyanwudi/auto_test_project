@@ -189,7 +189,10 @@ import AiHelperPage from './ai_helper/AiHelperPage.vue'
 import GpLogcat from './gp_logcat/GpLogcat.vue'
 import MockApiManagement from './mock_api/MockApiManagement.vue'
 import CaseGovernManagement from './case_govern/CaseGovernManagement.vue'
+import CaseGenDraft from './case_gen/CaseGenDraft.vue'
 import DbTableNote from './db_table_note/DbTableNote.vue'
+import PatrolWorkbench from './patrol/PatrolWorkbench.vue'
+import PatrolLibrary from './patrol/PatrolLibrary.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -423,6 +426,9 @@ const viewMap = {
   gp_logcat: markRaw(GpLogcat),
   mock_api: markRaw(MockApiManagement),
   case_govern: markRaw(CaseGovernManagement),
+  case_gen: markRaw(CaseGenDraft),
+  patrol_workbench: markRaw(PatrolWorkbench),
+  patrol_library: markRaw(PatrolLibrary),
   db_table_note: markRaw(DbTableNote),
 }
 

@@ -1,0 +1,284 @@
+{
+  "page": "订单审核",
+  "module": "审核后台",
+  "methods": [
+    {
+      "id": "m_0001",
+      "target": "审核后台",
+      "action": "hover",
+      "spec": {
+        "label": "审核后台"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0002",
+      "target": "审核后台",
+      "action": "click_force",
+      "spec": {
+        "label": "审核后台"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0003",
+      "target": "订单审核",
+      "action": "click",
+      "spec": {
+        "label": "订单审核"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0004",
+      "target": "待审核",
+      "action": "click",
+      "spec": {
+        "label": "待审核"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0005",
+      "target": "wait",
+      "action": "wait",
+      "spec": {
+        "ms": 1500
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0006",
+      "target": "订单ID",
+      "action": "type_following",
+      "spec": {
+        "label": "订单ID",
+        "value": "${inputs.订单ID}"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0007",
+      "target": "查询",
+      "action": "click",
+      "spec": {
+        "label": "查询"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0008",
+      "target": "wait",
+      "action": "wait",
+      "spec": {
+        "ms": 2000
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0009",
+      "target": "审批状态",
+      "action": "assert_row",
+      "spec": {
+        "row_by": {
+          "column": "订单ID",
+          "value": "${inputs.订单ID}"
+        },
+        "column": "审批状态",
+        "equals": "审核中"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0010",
+      "target": "while_row",
+      "action": "while_row",
+      "spec": {
+        "row_by": {
+          "column": "订单ID",
+          "value": "${inputs.订单ID}"
+        },
+        "max": 20,
+        "steps": [
+          {
+            "action": "click_dispatch",
+            "selector": "span.operate-btn svg",
+            "row": "${inputs.订单ID}"
+          },
+          {
+            "action": "wait",
+            "ms": 2500
+          },
+          {
+            "action": "click_role",
+            "role": "button",
+            "name": "同意"
+          },
+          {
+            "action": "click_role",
+            "role": "button",
+            "name": "确定",
+            "within": ".arco-modal:visible"
+          },
+          {
+            "action": "wait",
+            "ms": 3000
+          },
+          {
+            "action": "click",
+            "label": "待审核"
+          },
+          {
+            "action": "wait",
+            "ms": 1500
+          },
+          {
+            "action": "type_following",
+            "label": "订单ID",
+            "value": "${inputs.订单ID}"
+          },
+          {
+            "action": "click",
+            "label": "查询"
+          },
+          {
+            "action": "wait",
+            "ms": 2000
+          }
+        ]
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0011",
+      "target": "已审核",
+      "action": "click",
+      "spec": {
+        "label": "已审核"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    },
+    {
+      "id": "m_0012",
+      "target": "审批状态",
+      "action": "assert_row",
+      "spec": {
+        "row_by": {
+          "column": "订单ID",
+          "value": "${inputs.订单ID}"
+        },
+        "column": "审批状态",
+        "equals": "审核通过"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "manual",
+      "status": "active",
+      "stats": {
+        "success": 0,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": null
+      }
+    }
+  ]
+}

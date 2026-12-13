@@ -116,7 +116,7 @@ class KolsysApi(KolEnum):
         """
         url = self.mi_url + "/api/iam/users/token"
         params = {"email": user_email}
-        logger.info(f"获取用户 token，email=【{user_email}】")
+        # logger.info(f"获取用户 token，email=【{user_email}】")
         status, resp = my_get(url, headers=self.headers, params=params)
         # logger.info(resp)
         if not status:
@@ -137,9 +137,9 @@ class KolsysApi(KolEnum):
             claims=data.get("claims") or {},
             user=data.get("user") or {},
         )
-        logger.info(f"token:{info.token}")
-        logger.info(f"claims:{info.claims}")
-        logger.info(f"user:{info.user}")
+        # logger.info(f"token:{info.token}")
+        # logger.info(f"claims:{info.claims}")
+        # logger.info(f"user:{info.user}")
 
         if is_set_cache:
             self._set_user_cache(user_email, data, domains=domains)
@@ -850,10 +850,25 @@ class KolsysApi(KolEnum):
         return status, items
 
 
+    def get_media_video_list_data(self,material_types:list[str],count:int=10):
+        """
+        社媒管理
+        material_types      ['UGC']--UGC    ["MATRIX","OFFICIAL"]--矩阵号、官号
+        """
+        url=self.kol_url+"/media/api/videos/list"
+        payload={"material_types":material_types,"page":1,"page_size":count,"filters":{},"sort":{"field":"created_at","order":"desc"}}
+        status, resp = my_post(url, headers=self.headers, data=json.dumps(payload))
+        if not status:
+            return status, resp
+        items = resp.get("data", {}).get("items", [])
+        logger.debug(json.dumps(items, indent=4))
+        return status, items
+
+
 if __name__ == "__main__":
     kolsys_api = KolsysApi(is_debug=True)
     user_email = "xiaojiaqi@hungrystudio.com"  # 组员
-    user_email='liuli@hungrystudio.com'   # 组员
+    # user_email='liuli@hungrystudio.com'   # 组员
     user_email = "zhangyan02195@hungrystudio.com"  # 管理员
     # user_email = "guosiyi@hungrystudio.com"  #审核员
     # user_email='limengqi@hungrystudio.com'   #别的组长
@@ -861,12 +876,12 @@ if __name__ == "__main__":
     # user_email='wangyaoying@hungrystudio.com'
     # user_email='licongze@hungrystudio.com'
     # user_email='liyajun@hungrystudio.com'     # 队长
-    # user_email='huangyunru@hungrystudio.com'  # 春兰
+    # user_email='zhangchunlan@hungrystudio.com'  # 春兰
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
-    # user_email='dingyongliang@hungrystudio.com'
-    kolsys_api.get_user_token(user_email, is_set_cache=False,
+    # user_email='ranyulu@hungrystudio.com'
+    kolsys_api.get_user_token(user_email, is_set_cache=True,
                               domains=[KolEnum.Domain.KOL_TEST])
-    # kolsys_api.get_data_repair_list_data()
+    # kolsys_api.get_media_video_list_data(material_types=["MATRIX","OFFICIAL"])
 
     # status,resp=kolsys_api.query_order_reviews_list_data_by_me()
     # from task_file.run_kol_activate_pro import _check_list_has_data

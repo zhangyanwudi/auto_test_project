@@ -131,13 +131,15 @@ def _describe_action(a):
     return action or '操作'
 
 
-def _inject_explore_login(context, target_url):
+def _inject_explore_login(context, target_url, email=None):
     """给巡检页面注入登录态（localStorage），避免访问 SSO 站点被重定向到登录页。
 
     通过 context.add_init_script 在「每个文档创建、页面脚本运行前」注入，这样即使
     首次访问被 SSO 重定向，最终回到目标域时登录态也已在 localStorage 中就绪，
     前端路由守卫能直接读到 token 而不再二次跳转（旧实现先 goto 再 evaluate 写入，
     会与重定向竞态，导致写到 SSO 域、注入失败）。
+
+    email: 登录账号；为空时使用 EXPLORE_ACCOUNT_EMAIL（保持原有行为）。
     """
     from urllib.parse import urlparse
     from base_utils.logger_base import logger
@@ -154,7 +156,7 @@ def _inject_explore_login(context, target_url):
     try:
         from apis.server_api.kol_api import KolsysApi
         api = KolsysApi(is_debug=True)
-        ok, info = api.get_user_token(EXPLORE_ACCOUNT_EMAIL, is_set_cache=False)
+        ok, info = api.get_user_token(email or EXPLORE_ACCOUNT_EMAIL, is_set_cache=False)
         if not ok:
             logger.error('巡检登录态注入：获取 token 失败，跳过注入：{}', info)
             return False

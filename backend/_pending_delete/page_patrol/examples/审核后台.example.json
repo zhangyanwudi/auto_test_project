@@ -1,0 +1,61 @@
+{
+  "module": "审核后台",
+  "pages": {
+    "订单审核": {
+      "anchor": "待审核",
+      "enter": {
+        "from": "达人营销平台",
+        "actions": [
+          { "action": "hover", "label": "审核后台" },
+          { "action": "click_force", "label": "审核后台" },
+          { "action": "click", "label": "订单审核" }
+        ]
+      },
+      "actions": [],
+      "verify": null,
+      "goals": ["审核后台--订单审核"],
+      "children": [],
+      "operations": {
+        "审核通过": {
+          "kind": "write",
+          "inputs": ["订单ID"],
+          "enter": [],
+          "data": {},
+          "steps": [
+            { "action": "click", "label": "待审核" },
+            { "action": "wait", "ms": 1500 },
+            { "action": "type_following", "label": "订单ID", "value": "${inputs.订单ID}" },
+            { "action": "click", "label": "查询" },
+            { "action": "wait", "ms": 2000 },
+            { "action": "assert_row", "row_by": { "column": "订单ID", "value": "${inputs.订单ID}" }, "column": "审批状态", "equals": "审核中" },
+            {
+              "action": "while_row",
+              "row_by": { "column": "订单ID", "value": "${inputs.订单ID}" },
+              "max": 20,
+              "steps": [
+                { "action": "click_dispatch", "selector": "span.operate-btn svg", "row": "${inputs.订单ID}" },
+                { "action": "wait", "ms": 2500 },
+                { "action": "click_role", "role": "button", "name": "同意" },
+                { "action": "click_role", "role": "button", "name": "确定", "within": ".arco-modal:visible" },
+                { "action": "wait", "ms": 3000 },
+                { "action": "click", "label": "待审核" },
+                { "action": "wait", "ms": 1500 },
+                { "action": "type_following", "label": "订单ID", "value": "${inputs.订单ID}" },
+                { "action": "click", "label": "查询" },
+                { "action": "wait", "ms": 2000 }
+              ]
+            },
+            { "action": "click", "label": "已审核" },
+            { "action": "wait", "ms": 1500 },
+            { "action": "type_following", "label": "订单ID", "value": "${inputs.订单ID}" },
+            { "action": "click", "label": "查询" },
+            { "action": "wait", "ms": 2000 },
+            { "action": "assert_row", "row_by": { "column": "订单ID", "value": "${inputs.订单ID}" }, "column": "审批状态", "equals": "审核通过" }
+          ],
+          "verify": null,
+          "verify_row": null
+        }
+      }
+    }
+  }
+}

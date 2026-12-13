@@ -266,6 +266,16 @@ _CASES = [
         "func": lambda api: api.get_data_repair_list_data(),
         "check": _check_list_has_data_by_none,
     },
+    {
+        "name": "社媒管理--视频管理--UGC视频",
+        "func": lambda api: api.get_media_video_list_data(material_types=['UGC']),
+        "check": _check_list_has_data_by_none,
+    },
+    {
+        "name": "社媒管理--视频管理--矩阵号、官号视频",
+        "func": lambda api: api.get_media_video_list_data(material_types=["MATRIX","OFFICIAL"]),
+        "check": _check_list_has_data_by_none,
+    },
 ]
 
 

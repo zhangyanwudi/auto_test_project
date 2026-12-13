@@ -165,7 +165,8 @@ def case_list(request):
     支持 keyword 过滤（用例名称/模块/创建人/说明模糊匹配）。
     """
     from django.db.models import Q
-    qs = ZCaseGovernCase.objects.annotate(node_count=Count('nodes')).order_by('-id')
+    # 草稿用例（AI 生成，待确认）不进入正式用例列表，由「AI生成用例」页面单独管理
+    qs = ZCaseGovernCase.objects.filter(is_draft=False).annotate(node_count=Count('nodes')).order_by('-id')
 
     keyword = (request.GET.get('keyword') or '').strip()
     if keyword:
@@ -458,8 +459,24 @@ def _sync_case_nodes(case_id, tree):
             _collect_ids(ch)
 
     _collect_ids(tree)
-    # 删除数据库中该用例存在、但本次提交不存在的节点
-    ZCaseGovernCaseNode.objects.filter(case_id=case_id).exclude(id__in=submitted_ids).delete()
+
+    # 仅当提交的根节点确实是本用例已有节点时，才执行「删除本次未提交节点」。
+    # 否则（全新保存或前端节点 id 全部丢失的异常数据）跳过删除，
+    # 避免把已有整棵树删掉重建——重建会让节点 id 全部变化，端上临时 id 永远无法回写，
+    # 下次保存又会被当成新增节点，最终在合并时出现重复节点。
+    root_id = None
+    raw_root_id = tree.get('id')
+    if raw_root_id:
+        try:
+            root_id = int(raw_root_id)
+        except (TypeError, ValueError):
+            root_id = None
+    owns_root = bool(root_id) and ZCaseGovernCaseNode.objects.filter(
+        case_id=case_id, id=root_id
+    ).exists()
+    if owns_root:
+        # 删除数据库中该用例存在、但本次提交不存在的节点
+        ZCaseGovernCaseNode.objects.filter(case_id=case_id).exclude(id__in=submitted_ids).delete()
 
     _upsert(tree, None, 0)
 

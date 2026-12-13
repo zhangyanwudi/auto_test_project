@@ -72,7 +72,11 @@ def extract_reply(response_data):
     return str(response_data)
 
 
-def call_agent_gateway(messages, model=None):
+class OutputTruncatedError(RuntimeError):
+    """模型输出因长度上限被截断（finish_reason=length）。"""
+
+
+def call_agent_gateway(messages, model=None, max_tokens=None):
     """
     调用智能体网关发送消息并返回 AI 回复文本。
 
@@ -93,6 +97,8 @@ def call_agent_gateway(messages, model=None):
 
     if model:
         config['model'] = model  # 单次调用指定模型（如探索需要视觉模型），不影响其它功能
+    if max_tokens:
+        config['max_tokens'] = int(max_tokens)  # 单次调用放大输出长度（结构化生成需要较长输出）
     body = build_request_body(messages, config)
     headers = {
         'Content-Type': 'application/json',
@@ -112,6 +118,10 @@ def call_agent_gateway(messages, model=None):
         resp.raise_for_status()
         data = resp.json()
         reply = extract_reply(data)
+        finish = (data.get('choices') or [{}])[0].get('finish_reason') if isinstance(data, dict) else None
+        if finish == 'length':
+            # 输出被 max_tokens 截断：调用方需要拆小后重试，而不是拿到残缺内容
+            raise OutputTruncatedError('模型输出超过长度上限被截断')
         if not reply:
             # 记录原始响应结构（不含完整内容），便于定位网关为何返回空
             logger.warning('智能体网关回复为空，响应顶层字段=%s, finish_reason=%s',

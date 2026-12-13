@@ -176,6 +176,27 @@ export function mergeTrees(base, server, mine) {
     const sNew = sList.filter((c) => !isNumericId(c.id))
     const mNew = mList.filter((c) => !isNumericId(c.id))
 
+    /**
+     * 兜底配对：服务端「本次新增」的节点（数字 id、base 中不存在）与本地仍是临时 id 的节点，
+     * 若同父且归一化标题相同，视为同一逻辑节点。
+     *
+     * 触发背景：保存成功后 id 回写失败 / 保存失败后重试时，同一节点在服务端已有数字 id、
+     * 在本地仍是临时 id。若不配对，会按「server 新增 + mine 新增」各保留一份，
+     * 表现为父节点下出现两个同名节点、其中一份没有子节点。
+     */
+    const pairByKey = new Map() // server 数字 id key → mine 临时节点
+    const pairedMine = new Set()
+    for (const sNode of sList) {
+      if (!isNumericId(sNode.id)) continue
+      const key = nodeKey(sNode.id)
+      if (bById.has(key)) continue // base 已存在 → 不是新增，不参与配对
+      const sTitle = normalizedTitle(sNode)
+      const mNode = mNew.find((m) => !pairedMine.has(m) && normalizedTitle(m) === sTitle)
+      if (!mNode) continue
+      pairByKey.set(key, mNode)
+      pairedMine.add(mNode)
+    }
+
     // 1) 先合并「数字 id」节点（按 id 匹配，含 base 三态判断）
     const allNumericKeys = new Set([...bById.keys(), ...sById.keys(), ...mById.keys()])
     const handled = new Set()
@@ -184,18 +205,28 @@ export function mergeTrees(base, server, mine) {
       const b = bById.get(key)
       const s = sById.get(key)
       const m = mById.get(key)
-      const child = mergeNode(b, s, m, key)
-      if (child) merged.push(child)
+      const paired = pairByKey.get(key)
+      if (paired) {
+        // 已配对：id 用服务端的，内容用本地最新的，子节点继续递归合并
+        const out = cloneNode(paired)
+        out.id = s.id
+        out.children = mergeChildrenList([], (s && s.children) || [], paired.children)
+        merged.push(out)
+      } else {
+        const child = mergeNode(b, s, m, key)
+        if (child) merged.push(child)
+      }
       handled.add(key)
     }
 
     // 2) 再合并「新节点」：server 的新节点（A 新增）与 mine 的新节点（B 新增）
-    //    各自独立保留，不互相配对、不串位。
+    //    各自独立保留，不互相配对、不串位（已配对的 mine 节点不再重复输出）。
     for (const sNode of sNew) {
       const child = mergeNode(undefined, sNode, undefined, nodeKey(sNode.id))
       if (child) merged.push(child)
     }
     for (const mNode of mNew) {
+      if (pairedMine.has(mNode)) continue
       const child = mergeNode(undefined, undefined, mNode, nodeKey(mNode.id))
       if (child) merged.push(child)
     }
@@ -298,6 +329,18 @@ export function treeContentEqual(a, b) {
   const bc = b.children || []
   if (ac.length !== bc.length) return false
   return ac.every((c, i) => treeContentEqual(c, bc[i]))
+}
+
+/**
+ * 两棵树结构是否一致（只比较层级与每层节点数量，忽略 id 与字段内容）。
+ * 服务端保存后返回的树与提交树结构一致时，可按先序位置安全地回写节点 id。
+ */
+export function treeShapeEqual(a, b) {
+  if (!a || !b) return false
+  const ac = a.children || []
+  const bc = b.children || []
+  if (ac.length !== bc.length) return false
+  return ac.every((c, i) => treeShapeEqual(c, bc[i]))
 }
 
 /** 按先序收集节点，用于按位置对齐两棵内容一致的树。 */

@@ -87,9 +87,7 @@ def _load_case(name):
 
 
 def _run_review_case(mod, dry_run=False, headless=False, order_id=None):
-    """执行「审核后台--订单审核」类 case：自行打开浏览器（无痕、登录态临时注入），调用 mod.run_review。"""
-    from apps.case_govern.case_runner.runner import DEFAULT_START_URL, _inject_explore_login
-    from playwright.sync_api import sync_playwright
+    """执行「审核后台--订单审核」类 case：实现在 patrol_core.run_review_case，CLI 与工作台共用。"""
     try:
         oid = mod.resolve_order_id(order_id)
     except ValueError as e:
@@ -99,33 +97,9 @@ def _run_review_case(mod, dry_run=False, headless=False, order_id=None):
     if dry_run:
         print('✅ dry-run：不打开浏览器')
         return 0
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=headless, args=[] if headless else ['--start-maximized'])
-        context = browser.new_context(no_viewport=not headless)
-        try:
-            _inject_explore_login(context, DEFAULT_START_URL)
-            page = context.new_page()
-            page.goto(DEFAULT_START_URL, wait_until='domcontentloaded', timeout=30000)
-            from apps.case_govern.case_runner import explorer as ex
-            # 顶部导航由前端异步渲染，domcontentloaded 时还不存在，需等「审核后台」可见后再点击
-            nav = page.get_by_text('审核后台', exact=True).first
-            nav.wait_for(state='visible', timeout=30000)
-            # 「审核后台」是一级菜单，需先 hover 展开子菜单（点击只会 force 生效，且子菜单不出现）
-            nav.hover()
-            page.wait_for_timeout(800)
-            nav.click(force=True)
-            page.wait_for_timeout(1500)
-            ex._click_by_label(page, '订单审核')
-            page.wait_for_timeout(1500)
-            ok, msg = mod.run_review(page, oid)
-            print(('结果：通过 ✅ ' if ok else '结果：失败 ❌ ') + msg)
-            return 0 if ok else 1
-        except Exception as e:  # noqa: BLE001
-            print(f'结果：失败 ❌ 异常：{e}')
-            return 1
-        finally:
-            context.close()
-            browser.close()
+    code, msg = patrol_core.run_review_case(mod, headless=headless, order_id=oid)
+    print(('结果：通过 ✅ ' if code == 0 else '结果：失败 ❌ ') + msg)
+    return code
 
 
 def run_case(name, dry_run=False, upload='', headless=False, order_type=None, chained=False, order_id=None):

@@ -225,18 +225,6 @@ TOOLS = [
         },
     },
     {
-        'name': 'case_explore',
-        'description': (
-            '巡检基建平台：默认从 https://marketing-test.youxi123.com/ 首页开始，'
-            '用户用自然语言描述要巡检的功能（如「达人管理：验证批量上传后列表出现上传的达人」），'
-            '该工具会：1) 生成节点规范草稿 2) 用 Playwright 无痕浏览器试运行 3) 返回每步执行结果。'
-            '仅在用户消息以「@巡检基建平台」开头时触发。'
-        ),
-        'parameters': {
-            'description': '用户对要巡检功能的自然语言描述，如「巡检达人管理，验证批量上传后列表出现上传的达人」',
-        },
-    },
-    {
         'name': 'case_spec_save',
         'description': (
             '保存用户已确认的 requirements（需求文件）。只有上一轮输出了完整草稿，且用户本轮原话为「确认」时才可调用；'
@@ -268,6 +256,17 @@ TOOLS = [
         },
     },
     {
+        'name': 'case_spec_gen_case',
+        'description': (
+            '把已完成（ready）的预期操作 JSON 生成为巡检脚本（page_patrol/cases/<名称>.py）及模块 JSON。'
+            '只有探索或回放已成功（预期 JSON 为 ready）时才能调用；用户明确说「生成脚本」时才可调用。'
+            '脚本默认不执行写入边界（SAVE_ENABLED=False）。'
+        ),
+        'parameters': {
+            'name': '用例名称，格式「模块--页面--操作」',
+        },
+    },
+    {
         'name': 'case_spec_confirm_write',
         'description': (
             '记录用户对写入边界（提交/保存）的确认。只能在用户本人明确回复「确认」后调用，'
@@ -276,21 +275,6 @@ TOOLS = [
         'parameters': {
             'name': '用例名称，格式「模块--页面--操作」',
             'user_reply': '用户原话，如「确认」',
-        },
-    },
-    {
-        'name': 'case_node_write',
-        'description': (
-            '把用户确认过的测试节点表格写入用例管理。同名用例已存在则覆盖其全部节点，不存在则新建。'
-            '只能在用户本人明确回复「确认」后调用，严禁在未经用户确认时调用。'
-        ),
-        'parameters': {
-            'case_name': '用例名称，如「11.26-工作台重构（UI）」',
-            'nodes': (
-                '分组数组，每项为 {"group": "1. 主面板", "rows": [{"编号": "1.1", "测试节点": "...", "预期结果": "..."}]}；'
-                '测试节点必填，编号与预期结果可空'
-            ),
-            'user_reply': '用户本轮原话，必须是「确认」',
         },
     },
 ]
@@ -349,12 +333,6 @@ def build_system_prompt():
 严格按下方 Skill 全文执行（草稿格式、确认流程、工具调用均以此为准）：
 
 {skill_text}""")
-        elif key == 'case-explore':
-            trigger_lines.append(f"""### @{key} / @{display} — {display}
-
-接收 `@{key}` 或 `@{display}` 命令，把命令前缀后的内容作为「要巡检功能的自然语言描述」，
-立即调用 case_explore 工具（description 参数为该描述）。
-默认从 https://marketing-test.youxi123.com/ 首页开始巡检，用户无需提供 URL。""")
         else:
             trigger_lines.append(f"""### @{key} / @{display} — 执行{display}
 

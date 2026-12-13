@@ -34,8 +34,7 @@
 | 命令 Key | 显示名称 | 参考文件 | 分类 | 说明 |
 |----------|---------|-----------|----|------|
 | `hot-update-test` | 热更测试 | `.claude/references/hot-update-test.md` | 测试 | AB 实验热更调参自动化配置比对测试 |
-| `case-explore` | 巡检基建平台 | `.claude/references/case-explore.md` | 测试 | 从基建平台首页开始巡检并试运行 |
-| `case-spec` | 基建平台巡检 | `.claude/references/case-spec.md` | 测试 | 描述 case → 生成 requirements → 探索/回放/写入边界确认 |
+| `case-spec` | 基建平台巡检 | `.claude/references/case-spec.md` | 测试 | 描述 case → 生成 requirements → 探索/回放/写入边界确认 → 生成巡检脚本 |
 | `command` | 命令列表 | `（当前文件）` | 系统 | 列出所有可用命令 |
 
 ---
@@ -61,7 +60,6 @@
 
 【测试】
   @hot-update-test / @热更测试  — AB 实验热更调参自动化配置比对测试
-  @case-explore / @巡检基建平台  — 从基建平台首页开始巡检并试运行
   @case-spec / @基建平台巡检  — 描述 case，生成 requirements，探索、回放与写入确认
 
 【系统】

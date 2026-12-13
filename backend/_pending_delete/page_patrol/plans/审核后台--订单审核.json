@@ -1,0 +1,173 @@
+{
+  "goal": "审核后台--订单审核",
+  "built_at": "2026-12-03 19:43:17",
+  "nodes": [
+    {
+      "seq": 1,
+      "kind": "nav",
+      "page": "审核后台--订单审核",
+      "target": "审核后台",
+      "action": "hover",
+      "method_id": "m_0001",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 2,
+      "kind": "nav",
+      "page": "审核后台--订单审核",
+      "target": "审核后台",
+      "action": "click_force",
+      "method_id": "m_0002",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 3,
+      "kind": "nav",
+      "page": "审核后台--订单审核",
+      "target": "订单审核",
+      "action": "click",
+      "method_id": "m_0003",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 4,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "待审核",
+      "action": "click",
+      "method_id": "m_0004",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 5,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0005",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 6,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "订单ID",
+      "action": "type_following",
+      "method_id": "m_0006",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 7,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "查询",
+      "action": "click",
+      "method_id": "m_0007",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 8,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0008",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 9,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "审批状态",
+      "action": "assert_row",
+      "method_id": "m_0009",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 10,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "while_row",
+      "action": "while_row",
+      "method_id": "m_0010",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 11,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "已审核",
+      "action": "click",
+      "method_id": "m_0011",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 12,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0005",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 13,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "订单ID",
+      "action": "type_following",
+      "method_id": "m_0006",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 14,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "查询",
+      "action": "click",
+      "method_id": "m_0007",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 15,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0008",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 16,
+      "kind": "op",
+      "page": "审核后台--订单审核",
+      "target": "审批状态",
+      "action": "assert_row",
+      "method_id": "m_0012",
+      "params": {},
+      "scope": "page"
+    }
+  ],
+  "status": "ready",
+  "write_confirmed": false,
+  "spec": "/Users/admin/Desktop/ZnYan/auto_test_project/backend/page_patrol/requirements/审核后台--订单审核.md",
+  "library": {
+    "module": "审核后台",
+    "page": "订单审核"
+  }
+}

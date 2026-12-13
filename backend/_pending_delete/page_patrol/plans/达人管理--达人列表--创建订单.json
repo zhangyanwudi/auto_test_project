@@ -1,0 +1,563 @@
+{
+  "goal": "达人管理--达人列表--创建订单",
+  "built_at": "2026-12-08 20:59:26",
+  "nodes": [
+    {
+      "seq": 1,
+      "kind": "nav",
+      "page": "达人管理--达人列表",
+      "target": "达人管理",
+      "action": "click",
+      "method_id": "m_0001",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 2,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "达人昵称",
+      "action": "type",
+      "method_id": "m_0002",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 3,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "查询",
+      "action": "click",
+      "method_id": "m_0003",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 4,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0010",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 5,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "创建订单",
+      "action": "click_row",
+      "method_id": "m_0011",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 6,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0010",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 7,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "请输入活动名称搜索",
+      "action": "select",
+      "method_id": "m_0012",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 8,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "请选择平台",
+      "action": "click",
+      "method_id": "m_0006",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 9,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "Social_tiktok",
+      "action": "click",
+      "method_id": "m_0013",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 10,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "请输入报价",
+      "action": "type",
+      "method_id": "m_0014",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 11,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "创建订单",
+      "action": "click",
+      "method_id": "m_0009",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 12,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0015",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 13,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "视频类型",
+      "action": "table_select",
+      "method_id": "m_0016",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 14,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "产品类型",
+      "action": "table_select",
+      "method_id": "m_0017",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 15,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "单支价格",
+      "action": "table_type",
+      "method_id": "m_0018",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 16,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "合作年月",
+      "action": "table_select",
+      "method_id": "m_0019",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 17,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "受众截图",
+      "action": "table_upload",
+      "method_id": "m_0020",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 18,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "click_css",
+      "action": "click_css",
+      "method_id": "m_0021",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 19,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "视频类型",
+      "action": "table_select",
+      "method_id": "m_0022",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 20,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "产品类型",
+      "action": "table_select",
+      "method_id": "m_0023",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 21,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "单支价格",
+      "action": "table_type",
+      "method_id": "m_0024",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 22,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "合作年月",
+      "action": "table_select",
+      "method_id": "m_0025",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 23,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "受众截图",
+      "action": "table_upload",
+      "method_id": "m_0026",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 24,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "click_css",
+      "action": "click_css",
+      "method_id": "m_0021",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 25,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "视频类型",
+      "action": "table_select",
+      "method_id": "m_0027",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 26,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "产品类型",
+      "action": "table_select",
+      "method_id": "m_0028",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 27,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "单支价格",
+      "action": "table_type",
+      "method_id": "m_0029",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 28,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "合作年月",
+      "action": "table_select",
+      "method_id": "m_0030",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 29,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "受众截图",
+      "action": "table_upload",
+      "method_id": "m_0031",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 30,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "click_css",
+      "action": "click_css",
+      "method_id": "m_0021",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 31,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "视频类型",
+      "action": "table_select",
+      "method_id": "m_0032",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 32,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "产品类型",
+      "action": "table_select",
+      "method_id": "m_0033",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 33,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "单支价格",
+      "action": "table_type",
+      "method_id": "m_0034",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 34,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "合作年月",
+      "action": "table_select",
+      "method_id": "m_0035",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 35,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "受众截图",
+      "action": "table_upload",
+      "method_id": "m_0036",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 36,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "click_css",
+      "action": "click_css",
+      "method_id": "m_0021",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 37,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "视频类型",
+      "action": "table_select",
+      "method_id": "m_0037",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 38,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "产品类型",
+      "action": "table_select",
+      "method_id": "m_0038",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 39,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "单支价格",
+      "action": "table_type",
+      "method_id": "m_0039",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 40,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "合作年月",
+      "action": "table_select",
+      "method_id": "m_0040",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 41,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "受众截图",
+      "action": "table_upload",
+      "method_id": "m_0041",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 42,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "click_css",
+      "action": "click_css",
+      "method_id": "m_0021",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 43,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "视频类型",
+      "action": "table_select",
+      "method_id": "m_0042",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 44,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "产品类型",
+      "action": "table_select",
+      "method_id": "m_0043",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 45,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "单支价格",
+      "action": "table_type",
+      "method_id": "m_0044",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 46,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "合作年月",
+      "action": "table_select",
+      "method_id": "m_0045",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 47,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "受众截图",
+      "action": "table_upload",
+      "method_id": "m_0046",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 48,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "click_css",
+      "action": "click_css",
+      "method_id": "m_0021",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 49,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "视频类型",
+      "action": "table_select",
+      "method_id": "m_0047",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 50,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "产品类型",
+      "action": "table_select",
+      "method_id": "m_0048",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 51,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "单支价格",
+      "action": "table_type",
+      "method_id": "m_0049",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 52,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "合作年月",
+      "action": "table_select",
+      "method_id": "m_0050",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 53,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "受众截图",
+      "action": "table_upload",
+      "method_id": "m_0051",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 54,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "wait",
+      "action": "wait",
+      "method_id": "m_0052",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 55,
+      "kind": "op",
+      "page": "达人管理--达人列表",
+      "target": "提交审核",
+      "action": "click",
+      "method_id": "m_0053",
+      "params": {},
+      "scope": "page"
+    }
+  ],
+  "status": "ready",
+  "write_confirmed": false,
+  "spec": "/Users/admin/Desktop/ZnYan/auto_test_project/backend/page_patrol/requirements/达人管理--达人列表--创建订单.md",
+  "library": {
+    "module": "达人管理",
+    "page": "达人列表"
+  }
+}

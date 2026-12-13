@@ -15,9 +15,23 @@
 
 全程通过 case_explore 日志记录探索轨迹，失败时可按日志路径定位问题。
 """
+import contextvars
 import json
 import os
 import re
+
+# 逐步回放钩子（可选）：patrol_core.execute(on_step=...) 设置，replay_actions 每执行一个动作回调一次。
+# 用 contextvar 而不是改函数签名，避免影响其它调用方；执行在独立线程中，互不干扰。
+_STEP_HOOK = contextvars.ContextVar('patrol_step_hook', default=None)
+
+
+def set_step_hook(fn):
+    """设置逐步回调，返回 token 供 reset_step_hook 复原。"""
+    return _STEP_HOOK.set(fn)
+
+
+def reset_step_hook(token):
+    _STEP_HOOK.reset(token)
 
 try:
     from base_utils.logger_base import get_logger
@@ -776,6 +790,142 @@ def _click_css(page, selector):
     el.click(force=True, timeout=10000)
 
 
+def _hover_by_label(page, label):
+    """鼠标悬停到指定文字（一级菜单需 hover 才展开子菜单）。"""
+    el = _pick_visible(page.get_by_text(label, exact=True))
+    if el is None:
+        raise ExploreError(f'页面上找不到可见文字「{label}」')
+    el.hover(timeout=10000)
+
+
+def _click_force_by_label(page, label):
+    """强制点击指定文字（被浮层/侧栏拦截时用）。"""
+    el = _pick_visible(page.get_by_text(label, exact=True)) or _pick_visible(page.get_by_text(label, exact=False))
+    if el is None:
+        raise ExploreError(f'页面上找不到可见文字「{label}」')
+    el.click(force=True, timeout=10000)
+
+
+def _click_role(page, role, name, within=None):
+    """按 ARIA role + 名称点击；within 为弹窗等范围的 CSS 选择器（取最后一个可见匹配）。"""
+    scope = page.locator(within).last if within else page
+    scope.get_by_role(role, name=name, exact=True).first.click(timeout=10000)
+
+
+def _fill_following_label(page, label, text):
+    """录入到「label 文字之后的第一个可见输入框」：用于没有 label 关联的筛选项。"""
+    loc = page.locator(
+        f'xpath=//*[normalize-space(.)="{label}" and not(*[normalize-space(.)="{label}"])]/following::input[1]')
+    for i in range(min(loc.count(), 10)):
+        el = loc.nth(i)
+        if el.is_visible() and el.is_editable():
+            el.click(timeout=5000)
+            el.fill(str(text), timeout=10000)
+            return
+    raise ExploreError(f'找不到「{label}」之后的输入框')
+
+
+def _click_dispatch(page, selector, row_text=None):
+    """派发 click 事件点击（普通点击会被侧栏等拦截的元素，如图标 svg）。
+
+    row_text 非空时，限定在包含该文字的表格行内查找 selector。
+    """
+    if row_text:
+        ok = page.evaluate(
+            """({sel, needle}) => {
+              const tables = [...document.querySelectorAll('.arco-table')].filter(t => t.offsetParent);
+              const t = tables.filter(t => t.innerText.includes(needle)).pop();
+              if (!t) return false;
+              const row = [...t.querySelectorAll('tbody tr')].filter(e => e.offsetParent && e.innerText.includes(needle))[0];
+              if (!row) return false;
+              const el = row.querySelector(sel);
+              if (!el) return false;
+              el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, view: window}));
+              return true;
+            }""",
+            {'sel': selector, 'needle': row_text},
+        )
+        if not ok:
+            raise ExploreError(f'行「{row_text}」中找不到可点击元素「{selector}」')
+        return
+    loc = page.locator(selector)
+    if loc.count() == 0:
+        raise ExploreError(f'页面上找不到可点击元素「{selector}」')
+    loc.last.evaluate(
+        "el => el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, view: window}))")
+
+
+def _table_snapshot(page, needle=None):
+    """读取包含 needle 的最后一张可见表格（表头 + 行），与人工 case 的取表逻辑一致。"""
+    return page.evaluate(
+        """(needle) => {
+          const tables = [...document.querySelectorAll('.arco-table')].filter(t => t.offsetParent);
+          const t = needle ? tables.filter(t => t.innerText.includes(needle)).pop() : tables.pop();
+          if (!t) return {heads: [], rows: []};
+          const heads = [...t.querySelectorAll('thead th')].map(e => e.innerText.trim());
+          const rows = [...t.querySelectorAll('tbody tr')].filter(e => e.offsetParent)
+            .map(e => [...e.querySelectorAll('td')].map(x => x.innerText.trim()));
+          return {heads, rows};
+        }""",
+        needle,
+    )
+
+
+def _find_row_cells(snapshot, column, value):
+    heads = snapshot.get('heads') or []
+    if column not in heads:
+        raise ExploreError(f'列表表头缺少「{column}」（实际：{"、".join(heads) or "空"}）')
+    idx = heads.index(column)
+    for cells in snapshot.get('rows') or []:
+        if len(cells) > idx and cells[idx] == value:
+            return cells
+    return None
+
+
+def _assert_row(page, action, marker, inputs):
+    """断言列表行：按 row_by 定位行，校验 column 等于 equals；exists=False 时校验行不存在。"""
+    row_by = action.get('row_by') or {}
+    key_col = nc.fill_values(row_by.get('column') or '', marker, inputs)
+    key_val = nc.fill_values(row_by.get('value') or '', marker, inputs)
+    snapshot = _table_snapshot(page, key_val)
+    cells = _find_row_cells(snapshot, key_col, key_val)
+    if action.get('exists', True) is False:
+        if cells is not None:
+            raise ExploreError(f'列表中仍有「{key_col}」为「{key_val}」的记录')
+        return
+    if cells is None:
+        raise ExploreError(f'列表中未找到「{key_col}」为「{key_val}」的记录')
+    column = nc.fill_values(action.get('column') or '', marker, inputs)
+    expect = nc.fill_values(action.get('equals') or '', marker, inputs)
+    heads = snapshot['heads']
+    if column not in heads:
+        raise ExploreError(f'列表表头缺少「{column}」（实际：{"、".join(heads)}）')
+    got = cells[heads.index(column)]
+    if got != expect:
+        raise ExploreError(f'「{key_col}」为「{key_val}」的记录，其「{column}」为「{got}」，期望「{expect}」')
+
+
+def _assert_visible(page, label, timeout_ms=10000):
+    """校验某个文字/元素在页面上可见（如「校验弹窗展示」「校验列表出现记录」）。
+
+    与 wait 的区别：wait 只等时间，assert_visible 必须确认目标真的出现，否则判定该步失败。
+    弹窗标题、弹窗内字段、页面提示、列表记录文字都按同一方式判断：先精确匹配可见文字，
+    再退回包含匹配，最后尝试弹窗容器内匹配。
+    """
+    if not label:
+        raise ExploreError('assert_visible 缺少要校验的文字（label）')
+    waited = 0
+    while waited <= timeout_ms:
+        if _pick_visible(page.get_by_text(label, exact=True)) is not None:
+            return
+        if _pick_visible(page.get_by_text(label, exact=False)) is not None:
+            return
+        waited += 500
+        if waited <= timeout_ms:
+            page.wait_for_timeout(500)
+    raise ExploreError(f'校验失败：页面上没有可见的「{label}」')
+
+
 def _click_row(page, row_text, label, timeout_ms=10000):
     """列表行内点击：找到文字完全等于 row_text 的单元格，点击同一行内文字为 label 的按钮。"""
     if not row_text:
@@ -988,7 +1138,7 @@ def _sub_ctx(text, ctx):
     return _re.sub(r'\$\{data\.([^}]+)\}', _path, out)
 
 
-def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, where='', ctx=None):
+def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, where='', ctx=None, run_ctx=None):
     """回放一组动作（按文字 label 定位）。失败抛 ExploreError。
 
     值占位：{{user_name}}（唯一标识）、${inputs.X}（调用参数）、循环内 ${item.X} / ${index}。
@@ -1018,6 +1168,41 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
                     replay_actions(page, a.get('steps') or [], marker, upload_file_path, inputs,
                                    where=f'{where}第{idx + 1}项：', ctx=sub)
                 continue
+            if act == 'while_row':
+                row_by = a.get('row_by') or {}
+                key_col = nc.fill_values(row_by.get('column') or '', marker, inputs)
+                key_val = nc.fill_values(row_by.get('value') or '', marker, inputs)
+                rounds = int(a.get('max') or 10)
+                for n in range(rounds):
+                    if _find_row_cells(_table_snapshot(page, key_val), key_col, key_val) is None:
+                        break
+                    replay_actions(page, a.get('steps') or [], marker, upload_file_path, inputs,
+                                   where=f'{where}第{n + 1}轮：', ctx=ctx)
+                else:
+                    raise ExploreError(f'超过 {rounds} 轮，列表中仍有「{key_col}」为「{key_val}」的记录')
+                continue
+            if act == 'assert_row':
+                _assert_row(page, a, marker, inputs)
+                continue
+            if act == 'hover':
+                _hover_by_label(page, _sub_ctx(a.get('label') or '', ctx))
+                continue
+            if act == 'click_force':
+                _click_force_by_label(page, _sub_ctx(a.get('label') or '', ctx))
+                continue
+            if act == 'click_role':
+                _click_role(page, a.get('role') or 'button',
+                            nc.fill_values(_sub_ctx(a.get('name') or '', ctx), marker, inputs),
+                            within=a.get('within'))
+                continue
+            if act == 'type_following':
+                _fill_following_label(page, _sub_ctx(a.get('label') or '', ctx),
+                                      nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs))
+                continue
+            if act == 'click_dispatch':
+                _click_dispatch(page, a.get('selector') or '',
+                                nc.fill_values(_sub_ctx(a.get('row') or '', ctx), marker, inputs) or None)
+                continue
             if act == 'click':
                 _click_by_label(page, _sub_ctx(a.get('label') or '', ctx))
             elif act == 'type':
@@ -1041,6 +1226,9 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
             elif act == 'recognize':
                 _recognize(page, _sub_ctx(a.get('label') or '', ctx), nth=nth,
                            timeout_ms=int(a.get('timeout_ms') or 20000))
+            elif act == 'assert_visible':
+                _assert_visible(page, _sub_ctx(a.get('label') or '', ctx),
+                                timeout_ms=int(a.get('timeout_ms') or 10000))
             elif act == 'wait_filled':
                 _wait_filled(page, _sub_ctx(a.get('label') or '', ctx), nth=nth,
                              timeout_ms=int(a.get('timeout_ms') or 20000))
@@ -1061,11 +1249,32 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
                 page.keyboard.press(a.get('key') or 'Enter')
             elif act == 'wait':
                 page.wait_for_timeout(int(a.get('ms') or 0))
+            elif act == 'cache':
+                # 写缓存：把本步的值（literal / run / concat）写入缓存文件的节点（页面巡检方案 8）
+                from page_patrol import values as _V
+                _V.write_cache(a.get('file') or '', a.get('key') or '',
+                               _V.resolve(a.get('value') or {}, run_ctx or _V.RunContext()),
+                               group=a.get('group'))
         except ExploreError as e:
+            _fire_step(where, act, a, False, str(e))
             raise ExploreError(f'{where}回放 {act} 失败：{e}')
         except Exception as e:  # noqa: BLE001
+            _fire_step(where, act, a, False, str(e))
             raise ExploreError(f'{where}回放 {act} 异常：{e}')
+        _fire_step(where, act, a, True, '')
         page.wait_for_timeout(400)
+
+
+def _fire_step(where, act, action, ok, detail=''):
+    """通知逐步钩子（未设置则忽略）。"""
+    hook = _STEP_HOOK.get()
+    if hook is None:
+        return
+    label = action.get('label') or action.get('column') or action.get('selector') or ''
+    try:
+        hook({'where': where, 'action': act, 'label': label, 'ok': ok, 'detail': detail})
+    except Exception:  # noqa: BLE001 - 回调异常不影响回放
+        pass
 
 
 def _verify_row(page, text, marker, inputs, where, timeout_ms=15000):

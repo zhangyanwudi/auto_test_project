@@ -1,0 +1,234 @@
+{
+  "goal": "达人管理--上传达人--单个上传",
+  "built_at": "2026-12-09 14:53:04",
+  "nodes": [
+    {
+      "seq": 1,
+      "kind": "nav",
+      "page": "达人管理--上传达人",
+      "target": "上传达人",
+      "action": "click",
+      "method_id": "m_0001",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 2,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "type",
+      "method_id": "m_0014",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 3,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "recognize",
+      "method_id": "m_0015",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 4,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "添加平台账号",
+      "action": "click",
+      "method_id": "m_0016",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 5,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "type",
+      "method_id": "m_0017",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 6,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "recognize",
+      "method_id": "m_0018",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 7,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "添加平台账号",
+      "action": "click",
+      "method_id": "m_0016",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 8,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "type",
+      "method_id": "m_0019",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 9,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "粘贴主页链接，自动识别平台",
+      "action": "recognize",
+      "method_id": "m_0020",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 10,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "请输入",
+      "action": "type",
+      "method_id": "m_0021",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 11,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "达人所在地",
+      "action": "select",
+      "method_id": "m_0022",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 12,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "达人语言",
+      "action": "select",
+      "method_id": "m_0023",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 13,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "性别",
+      "action": "select",
+      "method_id": "m_0024",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 14,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "受众地区",
+      "action": "select",
+      "method_id": "m_0025",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 15,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "达人类型",
+      "action": "select",
+      "method_id": "m_0026",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 16,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "达人标签",
+      "action": "select",
+      "method_id": "m_0027",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 17,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "打折标签",
+      "action": "select",
+      "method_id": "m_0028",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 18,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "选填，仅中英文/数字，最长 20 字",
+      "action": "type",
+      "method_id": "m_0029",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 19,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "选填，备注信息",
+      "action": "type",
+      "method_id": "m_0030",
+      "params": {},
+      "scope": "page"
+    },
+    {
+      "seq": 20,
+      "kind": "op",
+      "page": "达人管理--上传达人",
+      "target": "保存",
+      "action": "click",
+      "method_id": "m_0013",
+      "params": {},
+      "scope": "page"
+    }
+  ],
+  "status": "ready",
+  "write_confirmed": true,
+  "spec": "/Users/admin/Desktop/ZnYan/auto_test_project/backend/page_patrol/requirements/达人管理--上传达人--单个上传.md",
+  "library": {
+    "module": "达人管理",
+    "page": "上传达人"
+  },
+  "boundary_capture": [
+    {
+      "label": "保存",
+      "path": "https://marketing-test.youxi123.com/kol/api/resources/add",
+      "method": "POST",
+      "keys": [
+        "kol_name",
+        "kol_type",
+        "kol_region",
+        "language",
+        "gender",
+        "region",
+        "custom_tag",
+        "note",
+        "expert_tag_ids",
+        "discount_tag_id",
+        "contacts",
+        "medias"
+      ]
+    }
+  ]
+}
