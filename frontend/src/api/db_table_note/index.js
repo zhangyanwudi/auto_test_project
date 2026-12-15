@@ -59,6 +59,19 @@ export async function saveTableNote(body) {
   return res.json()
 }
 
+/** 导入 CSV 到当前目标连接/表；主键冲突时整批回滚 */
+export async function importQueryCsv(connectionId, tableName, file) {
+  const body = new FormData()
+  body.append('connection_id', connectionId)
+  body.append('table_name', tableName)
+  body.append('file', file)
+  const res = await requestWithToken(`${BASE}/sql/import-csv/`, {
+    method: 'POST',
+    body,
+  })
+  return res.json()
+}
+
 /** 执行 SQL（查询返回结果集；UPDATE/DELETE 无 WHERE 时需 force=true） */
 export async function executeSql(connectionId, sql, force = false) {
   const res = await requestWithToken(`${BASE}/sql/execute/`, {

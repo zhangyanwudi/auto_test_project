@@ -140,6 +140,10 @@
                 <div class="note-actions">
                   <el-button size="small" :loading="noteSaving" @click="reloadNote">重置</el-button>
                   <el-button size="small" type="primary" :loading="noteSaving" @click="saveSqlRecords">保存 SQL</el-button>
+                  <el-button size="small" type="primary" :disabled="!currentConnId || !currentTable || importing" @click="triggerCsvImport">
+                    {{ importing ? '导入中…' : '导入 CSV' }}
+                  </el-button>
+                  <input ref="csvFileInput" type="file" accept=".csv,text/csv" hidden @change="onCsvFileSelected" />
                   <el-button
                     size="small"
                     type="success"
@@ -180,6 +184,9 @@
             <span v-else class="result-meta">
               共 {{ result.row_count }} 行{{ result.truncated ? '（已截断，最多显示 ' + maxRows + ' 行）' : '' }}
             </span>
+            <div v-if="!result.is_write" class="result-actions">
+              <el-button size="small" :disabled="!result.columns?.length" @click="exportQueryCsv">导出当前结果 CSV</el-button>
+            </div>
           </div>
           <el-alert
             v-if="result.is_write"
@@ -316,6 +323,7 @@ import {
   fetchTableFields,
   saveTableNote,
   executeSql,
+  importQueryCsv,
 } from '../../api/db_table_note/index.js'
 
 const connections = ref([])
@@ -335,6 +343,8 @@ const maxRows = 500        // 与后端 MAX_QUERY_ROWS 一致，仅用于提示�
 const resultTableRef = ref(null)
 const resultCurrentRow = ref(null)  // 当前选中行
 const copiedRowIndex = ref(null)    // 最近一次复制操作所在行的索引
+const csvFileInput = ref(null)
+const importing = ref(false)
 
 // 结果列宽：按内容自适应，内容超过 COL_MAX_WIDTH 则固定为该值；留白用于内容较短的列
 const COL_MIN_WIDTH = 80
@@ -1193,6 +1203,59 @@ async function runSql() {
     ElMessage.error(e.message || '执行失败')
   } finally {
     executing.value = false
+  }
+}
+
+function csvEscape(value) {
+  const text = value == null ? '' : String(value)
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+function exportQueryCsv() {
+  const data = result.value
+  if (!data || data.is_write || !Array.isArray(data.columns)) return
+  const csv = [data.columns, ...(data.rows || [])]
+    .map((row) => row.map(csvEscape).join(','))
+    .join('\r\n')
+  const blob = new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${currentTable.value || 'query-result'}_query_result.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function triggerCsvImport() {
+  if (!currentConnId.value || !currentTable.value) return
+  csvFileInput.value?.click()
+}
+
+async function onCsvFileSelected(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  try {
+    await ElMessageBox.confirm(
+      `将文件「${file.name}」导入连接「${currentConn.value?.name || currentConnId.value}」的表「${currentTable.value}」。采用 INSERT；如发生主键或唯一键重复，整批回滚，不覆盖、不跳过。继续吗？`,
+      '确认导入 CSV',
+      { type: 'warning', confirmButtonText: '开始导入', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  importing.value = true
+  try {
+    const res = await importQueryCsv(currentConnId.value, currentTable.value, file)
+    if (res.code === 0) {
+      ElMessage.success(`导入成功，共 ${res.data?.imported ?? 0} 行`)
+    } else {
+      ElMessage.error(res.message || '导入失败')
+    }
+  } catch (e) {
+    ElMessage.error(e.message || '导入失败')
+  } finally {
+    importing.value = false
   }
 }
 

@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import logging
 import re
@@ -198,6 +200,90 @@ def _fetch_table_columns(cfg, table_name):
     finally:
         conn.close()
     return [{'name': name, 'comment': comment or ''} for name, comment in rows]
+
+
+MAX_IMPORT_BYTES = 10 * 1024 * 1024
+MAX_IMPORT_ROWS = 10000
+
+
+def _quote_identifier(cfg, name):
+    """为已从目标库元数据校验的标识符添加数据库对应引号。"""
+    if _db_type(cfg) == 'postgre':
+        return '"%s"' % name.replace('"', '""')
+    return '`%s`' % name.replace('`', '``')
+
+
+@csrf_exempt
+@require_http_methods(['POST'])
+@require_valid_token
+def import_query_csv(request):
+    """将 CSV 导入指定连接/表；主键或唯一键冲突时整体回滚，不覆盖、不忽略。"""
+    conn_id = (request.POST.get('connection_id') or '').strip()
+    table_name = (request.POST.get('table_name') or '').strip()
+    uploaded = request.FILES.get('file')
+    if not conn_id or not table_name or not uploaded:
+        return JsonResponse({'code': 400, 'message': '请选择目标连接、目标表和 CSV 文件'}, status=400)
+    if uploaded.size > MAX_IMPORT_BYTES:
+        return JsonResponse({'code': 400, 'message': '文件不能超过 10 MB'}, status=400)
+    cfg = _connection_by_id(conn_id)
+    if not cfg:
+        return JsonResponse({'code': 404, 'message': '目标连接不存在'}, status=404)
+
+    try:
+        text = uploaded.read(MAX_IMPORT_BYTES + 1).decode('utf-8-sig')
+        if len(text.encode('utf-8')) > MAX_IMPORT_BYTES:
+            raise ValueError('文件不能超过 10 MB')
+        reader = csv.reader(io.StringIO(text, newline=''))
+        headers = next(reader, None)
+        if not headers or any(not h for h in headers) or len(set(headers)) != len(headers):
+            raise ValueError('CSV 首行必须包含不重复的字段名')
+        rows = list(reader)
+        if len(rows) > MAX_IMPORT_ROWS:
+            raise ValueError('单次最多导入 10000 行')
+        if any(len(row) != len(headers) for row in rows):
+            raise ValueError('CSV 数据行的字段数与表头不一致')
+
+        conn = _open_conn(cfg)
+        try:
+            with conn.cursor() as cur:
+                if _db_type(cfg) == 'postgre':
+                    cur.execute(
+                        'SELECT column_name FROM information_schema.columns '
+                        'WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position',
+                        (_pg_schema(cfg), table_name),
+                    )
+                else:
+                    cur.execute(
+                        'SELECT column_name FROM information_schema.columns '
+                        'WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position',
+                        (cfg.get('database', ''), table_name),
+                    )
+                allowed = {row[0] for row in cur.fetchall()}
+                if not allowed or not set(headers).issubset(allowed):
+                    raise ValueError('目标表不存在，或 CSV 包含目标表中不存在的字段')
+                table_ident = _quote_identifier(cfg, table_name)
+                if _db_type(cfg) == 'postgre':
+                    table_ident = '%s.%s' % (_quote_identifier(cfg, _pg_schema(cfg)), table_ident)
+                columns_sql = ', '.join(_quote_identifier(cfg, col) for col in headers)
+                placeholders = ', '.join(['%s'] * len(headers))
+                sql = 'INSERT INTO %s (%s) VALUES (%s)' % (table_ident, columns_sql, placeholders)
+                conn.autocommit = False
+                try:
+                    cur.executemany(sql, rows)
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+            return JsonResponse({'code': 0, 'data': {'imported': len(rows)}})
+        finally:
+            conn.close()
+    except UnicodeDecodeError:
+        return JsonResponse({'code': 400, 'message': '文件必须是 UTF-8 编码的 CSV'}, status=400)
+    except ValueError as e:
+        return JsonResponse({'code': 400, 'message': str(e)}, status=400)
+    except Exception as e:
+        logger.exception('导入 CSV 失败: %s/%s', conn_id, table_name)
+        return JsonResponse({'code': 500, 'message': '导入失败；如遇主键/唯一键重复，整批数据均未写入。详情：%s' % e}, status=500)
 
 
 @csrf_exempt

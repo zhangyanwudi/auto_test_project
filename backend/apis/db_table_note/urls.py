@@ -10,4 +10,5 @@ urlpatterns = [
     path('note/', views.note_get),
     path('note/save/', views.note_save),
     path('sql/execute/', views.sql_execute),
+    path('sql/import-csv/', views.import_query_csv),
 ]
