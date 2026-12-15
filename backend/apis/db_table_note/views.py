@@ -248,33 +248,63 @@ def import_query_csv(request):
             with conn.cursor() as cur:
                 if _db_type(cfg) == 'postgre':
                     cur.execute(
-                        'SELECT column_name FROM information_schema.columns '
+                        'SELECT column_name, is_identity, is_generated, column_default '
+                        'FROM information_schema.columns '
                         'WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position',
                         (_pg_schema(cfg), table_name),
                     )
+                    column_info = cur.fetchall()
+                    generated_columns = {
+                        row[0] for row in column_info
+                        if row[1] == 'YES' or row[2] == 'ALWAYS'
+                        or (row[3] or '').startswith('nextval(')
+                    }
                 else:
                     cur.execute(
-                        'SELECT column_name FROM information_schema.columns '
+                        'SELECT column_name, extra FROM information_schema.columns '
                         'WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position',
                         (cfg.get('database', ''), table_name),
                     )
-                allowed = {row[0] for row in cur.fetchall()}
+                    column_info = cur.fetchall()
+                    generated_columns = {
+                        row[0] for row in column_info
+                        if any(marker in (row[1] or '').lower() for marker in ('auto_increment', 'generated'))
+                    }
+                allowed = {row[0] for row in column_info}
                 if not allowed or not set(headers).issubset(allowed):
                     raise ValueError('目标表不存在，或 CSV 包含目标表中不存在的字段')
+                insert_headers = [col for col in headers if col not in generated_columns]
                 table_ident = _quote_identifier(cfg, table_name)
                 if _db_type(cfg) == 'postgre':
                     table_ident = '%s.%s' % (_quote_identifier(cfg, _pg_schema(cfg)), table_ident)
-                columns_sql = ', '.join(_quote_identifier(cfg, col) for col in headers)
-                placeholders = ', '.join(['%s'] * len(headers))
-                sql = 'INSERT INTO %s (%s) VALUES (%s)' % (table_ident, columns_sql, placeholders)
+                if not insert_headers and rows:
+                    # 只有自增/生成列时，让数据库为每行生成默认值。
+                    sql = ('INSERT INTO %s DEFAULT VALUES' if _db_type(cfg) == 'postgre'
+                           else 'INSERT INTO %s () VALUES ()') % table_ident
+                else:
+                    columns_sql = ', '.join(_quote_identifier(cfg, col) for col in insert_headers)
+                    placeholders = ', '.join(['%s'] * len(insert_headers))
+                    sql = 'INSERT INTO %s (%s) VALUES (%s)' % (table_ident, columns_sql, placeholders)
+                insert_indexes = [headers.index(col) for col in insert_headers]
+                insert_rows = [[row[i] for i in insert_indexes] for row in rows]
                 conn.autocommit = False
                 try:
-                    cur.executemany(sql, rows)
+                    if rows and insert_headers:
+                        cur.executemany(sql, insert_rows)
+                    elif rows:
+                        for _ in rows:
+                            cur.execute(sql)
                     conn.commit()
                 except Exception:
                     conn.rollback()
                     raise
-            return JsonResponse({'code': 0, 'data': {'imported': len(rows)}})
+            return JsonResponse({
+                'code': 0,
+                'data': {
+                    'imported': len(rows),
+                    'ignored_generated_columns': [col for col in headers if col in generated_columns],
+                },
+            })
         finally:
             conn.close()
     except UnicodeDecodeError:

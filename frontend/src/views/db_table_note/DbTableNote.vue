@@ -1237,7 +1237,7 @@ async function onCsvFileSelected(event) {
   if (!file) return
   try {
     await ElMessageBox.confirm(
-      `将文件「${file.name}」导入连接「${currentConn.value?.name || currentConnId.value}」的表「${currentTable.value}」。采用 INSERT；如发生主键或唯一键重复，整批回滚，不覆盖、不跳过。继续吗？`,
+      `将文件「${file.name}」导入连接「${currentConn.value?.name || currentConnId.value}」的表「${currentTable.value}」。目标表的自增/生成字段（如 id）会由数据库重新生成，不使用文件中的值；其他字段采用 INSERT，如发生主键或唯一键重复，整批回滚。继续吗？`,
       '确认导入 CSV',
       { type: 'warning', confirmButtonText: '开始导入', cancelButtonText: '取消' },
     )
@@ -1248,7 +1248,9 @@ async function onCsvFileSelected(event) {
   try {
     const res = await importQueryCsv(currentConnId.value, currentTable.value, file)
     if (res.code === 0) {
-      ElMessage.success(`导入成功，共 ${res.data?.imported ?? 0} 行`)
+      const ignored = res.data?.ignored_generated_columns || []
+      const generatedTip = ignored.length ? `；已忽略自增/生成字段：${ignored.join('、')}` : ''
+      ElMessage.success(`导入成功，共 ${res.data?.imported ?? 0} 行${generatedTip}`)
     } else {
       ElMessage.error(res.message || '导入失败')
     }
