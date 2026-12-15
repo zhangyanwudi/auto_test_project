@@ -52,18 +52,12 @@ def _build_robot_message(fail_lines, passed, failed, skipped, total):
 
 def _send_robot_message(message):
     """发送机器人消息；测试环境只打印预览，不真实发送。"""
-    if not IS_DEBUG:
-        from base_utils.robot_message import RobotMessage
-        robot = RobotMessage(
-            webhook_url="https://oapi.dingtalk.com/robot/send?access_token=2f8f18df9b0c5dc33c6a7545edfcddd10490593787b38c53b1176ba1d98bf913",
-            secret="SECcfd1ac57db382eb6a3f55f7c0f9aa413e027c0d45042b8ffd713d6238e439354",
-        )
-        robot.send_text_message(message)
-    else:
-        print("=" * 44)
-        print("【机器人消息预览】")
-        print(message)
-        print("=" * 44)
+    from base_utils.robot_message import RobotMessage
+    robot = RobotMessage(
+        webhook_url="https://oapi.dingtalk.com/robot/send?access_token=2a625b35d5b452ea102f233cdbb80e106347894466d8c0763cf27b9ff801bb5f",
+        secret="SEC85f9fabd9d1800d0b4e8c0a35203285abe8d88440e3679f413b8212f5b1e91dc",
+    )
+    robot.send_text_message(message)
 
 
 def run_kol_activate_test(only_name=None):

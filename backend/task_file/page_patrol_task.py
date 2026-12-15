@@ -13,8 +13,8 @@
       --json page_patrol/examples/达人管理.example.json
 
   # 2. 执行 case（--dry-run 只检查计划，不打开浏览器）
-  ./debug_task.sh page_patrol_task.py case --case 达人管理-上传达人-单个上传.py --dry-run
-  ./debug_task.sh page_patrol_task.py case --case 达人管理-上传达人-单个上传.py
+  ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py --dry-run
+  ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py
 
 录入数据写在模块 JSON 的 operations.<操作>.data 中，case 只指定目标与执行方式。
 """
