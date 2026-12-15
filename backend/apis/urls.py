@@ -21,4 +21,5 @@ urlpatterns = [
     path('patrol/', include('apis.patrol.urls')),
     path('db_table_note/', include('apis.db_table_note.urls')),
     path('llm/', include('apis.llm.urls')),
+    path('gantt/', include('apis.gantt.urls')),
 ]

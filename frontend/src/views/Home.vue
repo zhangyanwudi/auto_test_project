@@ -193,6 +193,7 @@ import CaseGenDraft from './case_gen/CaseGenDraft.vue'
 import DbTableNote from './db_table_note/DbTableNote.vue'
 import PatrolWorkbench from './patrol/PatrolWorkbench.vue'
 import PatrolLibrary from './patrol/PatrolLibrary.vue'
+import GanttTaskManagement from './task/GanttTaskManagement.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -430,6 +431,7 @@ const viewMap = {
   patrol_workbench: markRaw(PatrolWorkbench),
   patrol_library: markRaw(PatrolLibrary),
   db_table_note: markRaw(DbTableNote),
+  gantt: markRaw(GanttTaskManagement),
 }
 
 /** 规范化侧栏传来的 index（去空格），避免 `(code in menuTitleMap)` 误判 */

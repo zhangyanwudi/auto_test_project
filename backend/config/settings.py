@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'apps.db_table_note.apps.DbTableNoteConfig',  # 数据库表备注
     'apps.llm.apps.LlmConfig',  # 本地LLM（Ollama）
     'apps.patrol.apps.PatrolConfig',  # 页面AI巡检工作台
+    'apps.gantt.apps.GanttConfig',  # 甘特图任务
 ]
 
 MIDDLEWARE = [

@@ -1,0 +1,105 @@
+import json
+from datetime import date
+
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
+
+from apps.users.decorators import require_valid_token
+from apps.gantt.models import ZGanttTask
+
+
+def _body(request):
+    try:
+        value = json.loads(request.body or '{}')
+        return value if isinstance(value, dict) else None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+
+def _serialize(task):
+    return {
+        'id': task.id,
+        'name': task.name,
+        'owner': task.owner,
+        'group_name': task.group_name,
+        'start_date': task.start_date.isoformat(),
+        'end_date': task.end_date.isoformat(),
+        'progress': task.progress,
+        'status': task.status,
+        'color': task.color,
+        'description': task.description,
+    }
+
+
+def _validated(body):
+    name = str(body.get('name') or '').strip()
+    if not name:
+        return None, '任务名称不能为空'
+    try:
+        start = date.fromisoformat(str(body.get('start_date') or ''))
+        end = date.fromisoformat(str(body.get('end_date') or ''))
+        progress = int(body.get('progress', 0))
+    except (TypeError, ValueError):
+        return None, '日期或进度格式无效'
+    if end < start:
+        return None, '结束日期不能早于开始日期'
+    if progress < 0 or progress > 100:
+        return None, '进度须在 0 到 100 之间'
+    status = str(body.get('status') or '未进行')
+    if status not in ('未进行', '未开始', '进行中', '已完成', '已延期'):
+        return None, '任务状态无效'
+    color = str(body.get('color') or '#4f8df7')
+    if len(color) != 7 or not color.startswith('#') or any(c not in '0123456789abcdefABCDEF' for c in color[1:]):
+        color = '#4f8df7'
+    return {
+        'name': name[:160],
+        'owner': str(body.get('owner') or '').strip()[:80],
+        'group_name': str(body.get('group_name') or '项目任务').strip()[:100] or '项目任务',
+        'start_date': start,
+        'end_date': end,
+        'progress': progress,
+        'status': status,
+        'color': color,
+        'description': str(body.get('description') or '').strip()[:1000],
+    }, None
+
+
+@csrf_exempt
+@require_http_methods(['GET', 'POST'])
+@require_valid_token
+def task_list_create(request):
+    if request.method == 'GET':
+        tasks = ZGanttTask.objects.all().order_by('start_date', 'id')
+        return JsonResponse({'code': 0, 'data': [_serialize(item) for item in tasks]})
+    body = _body(request)
+    if body is None:
+        return JsonResponse({'code': 400, 'message': '请求体格式错误'}, status=400)
+    fields, error = _validated(body)
+    if error:
+        return JsonResponse({'code': 400, 'message': error}, status=400)
+    task = ZGanttTask.objects.create(**fields)
+    return JsonResponse({'code': 0, 'message': '创建成功', 'data': _serialize(task)})
+
+
+@csrf_exempt
+@require_http_methods(['PUT', 'DELETE'])
+@require_valid_token
+def task_detail(request, pk):
+    try:
+        task = ZGanttTask.objects.get(pk=pk)
+    except ZGanttTask.DoesNotExist:
+        return JsonResponse({'code': 404, 'message': '任务不存在'}, status=404)
+    if request.method == 'DELETE':
+        task.delete()
+        return JsonResponse({'code': 0, 'message': '已删除'})
+    body = _body(request)
+    if body is None:
+        return JsonResponse({'code': 400, 'message': '请求体格式错误'}, status=400)
+    fields, error = _validated(body)
+    if error:
+        return JsonResponse({'code': 400, 'message': error}, status=400)
+    for key, value in fields.items():
+        setattr(task, key, value)
+    task.save()
+    return JsonResponse({'code': 0, 'message': '保存成功', 'data': _serialize(task)})

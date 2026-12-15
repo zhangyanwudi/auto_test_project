@@ -30,6 +30,13 @@ from apis.server_api.kol_api import KolEnum
 ENV_TEST = "test"
 ENV_PROD = "prod"
 
+# 两次检查均失败且错误详情连续命中以下任一关键词时，按正常处理（不计失败、不告警）。
+# 添加或删除关键词即可同时影响正式环境和测试环境巡检任务。
+IGNORED_ERROR_REASONS = (
+    "NameResolutionError",
+    "Failed to resolve",
+)
+
 
 def env_label(env):
     """环境标识文案。"""

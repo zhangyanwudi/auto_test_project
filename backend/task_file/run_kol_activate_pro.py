@@ -29,13 +29,25 @@ from apis.server_api.kol_api import KolsysApi
 from base_utils.task_result_base import TaskResultBuilder
 from base_utils.logger_base import setting_logger
 from base_utils.path_base import get_folder_name
-from config.cases_kol_activate import ENV_PROD, ENV_TEST, env_label, select_cases
+from config.cases_kol_activate import (
+    ENV_PROD,
+    ENV_TEST,
+    IGNORED_ERROR_REASONS,
+    env_label,
+    select_cases,
+)
 
 
 # 巡检账号（管理员）
 KOL_USER_EMAIL = "zhangyan02195@hungrystudio.com"
 # 本文件固定跑正式环境；要跑测试环境请用 task_file/run_kol_activate_test.py
 IS_DEBUG = False
+
+def _is_ignored_error(detail):
+    """错误详情是否命中可忽略原因配置。"""
+    text = str(detail or "").lower()
+    return any(reason.lower() in text for reason in IGNORED_ERROR_REASONS)
+
 
 logger = setting_logger(get_folder_name(__file__, is_extension=False))
 
@@ -130,9 +142,14 @@ def run_kol_activate_pro(only_name=None):
                 logger.warning(f"[{i}/{total}] {name} 首次检查未通过（{detail}），重试一次复核")
                 status, data = case["func"](api)
                 logger.info(json.dumps(data))
+                first_detail = detail
                 ok, detail = case["check"](status, data)
                 if ok:
                     logger.info(f"[{i}/{total}] {name} 复核通过，按正确计")
+                elif _is_ignored_error(first_detail) and _is_ignored_error(detail):
+                    ok = True
+                    detail = f"连续两次命中可忽略错误原因，按正常处理：{detail}"
+                    logger.warning(f"[{i}/{total}] {name} 连续两次命中可忽略错误原因，按正常处理（{detail}）")
         except Exception as e:  # noqa: BLE001 巡检兜底，单个接口异常不影响汇总
             ok, detail = False, f"执行异常：{e}"
         # 运行消息统一收集到 result（最终体现在页面「成功消息/失败消息」）。
