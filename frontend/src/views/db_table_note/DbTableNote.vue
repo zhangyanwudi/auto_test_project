@@ -1236,11 +1236,23 @@ async function onCsvFileSelected(event) {
   event.target.value = ''
   if (!file) return
   try {
-    await ElMessageBox.confirm(
-      `将文件「${file.name}」导入连接「${currentConn.value?.name || currentConnId.value}」的表「${currentTable.value}」。目标表的自增/生成字段（如 id）会由数据库重新生成，不使用文件中的值；其他字段采用 INSERT，如发生主键或唯一键重复，整批回滚。继续吗？`,
-      '确认导入 CSV',
-      { type: 'warning', confirmButtonText: '开始导入', cancelButtonText: '取消' },
-    )
+    const targetConnection = currentConn.value?.name || currentConnId.value
+    const message = [
+      `文件：${file.name}`,
+      `导入位置：${targetConnection} / ${currentTable.value}`,
+      '',
+      '自增/生成字段（如 id）由目标库重新生成，不使用文件中的值。',
+      '其他字段按 INSERT 导入；如主键或唯一键重复，整批回滚。',
+      '',
+      '确认开始导入？',
+    ].join('\n')
+    await ElMessageBox.confirm(message, '确认导入数据', {
+      type: 'warning',
+      width: 'min(520px, calc(100vw - 32px))',
+      confirmButtonText: '确认导入',
+      cancelButtonText: '取消',
+      customClass: 'db-table-note-import-confirm',
+    })
   } catch {
     return
   }
@@ -1280,6 +1292,12 @@ onMounted(async () => {
 <style scoped>
 .db-table-note-page {
   width: 100%;
+}
+
+:global(.db-table-note-import-confirm .el-message-box__message) {
+  white-space: pre-line;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 
 .layout {

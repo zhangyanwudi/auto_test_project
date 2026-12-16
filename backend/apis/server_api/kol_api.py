@@ -869,7 +869,7 @@ if __name__ == "__main__":
     kolsys_api = KolsysApi(is_debug=True)
     user_email = "xiaojiaqi@hungrystudio.com"  # 组员
     user_email='liuli@hungrystudio.com'   # 组员
-    # user_email = "zhangyan02195@hungrystudio.com"  # 管理员
+    user_email = "zhangyan02195@hungrystudio.com"  # 管理员
     # user_email = "guosiyi@hungrystudio.com"  #审核员
     # user_email='limengqi@hungrystudio.com'   #别的组长
     # user_email = "yekaiwulatai@hungrystudio.com"    #组长   dbbida8dupss73b6bht0
@@ -878,7 +878,7 @@ if __name__ == "__main__":
     # user_email='liyajun@hungrystudio.com'     # 队长
     # user_email='zhangchunlan@hungrystudio.com'  # 春兰
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
-    # user_email='ranyulu@hungrystudio.com'
+    # user_email='xiyang@hungrystudio.com'
     kolsys_api.get_user_token(user_email, is_set_cache=True,
                               domains=[KolEnum.Domain.KOL_TEST])
     # kolsys_api.get_media_video_list_data(material_types=["MATRIX","OFFICIAL"])
