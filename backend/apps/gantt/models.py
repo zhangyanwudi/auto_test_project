@@ -7,6 +7,8 @@ class ZGanttTask(models.Model):
     group_name = models.CharField('项目分组', max_length=100, default='项目任务')
     start_date = models.DateField('开始日期')
     end_date = models.DateField('结束日期')
+    dev_start_date = models.DateField('开发开始时间', null=True, blank=True)
+    dev_end_date = models.DateField('开发结束时间', null=True, blank=True)
     progress = models.PositiveSmallIntegerField('进度', default=0)
     status = models.CharField('状态', max_length=16, default='未进行')
     color = models.CharField('颜色', max_length=7, default='#4f8df7')

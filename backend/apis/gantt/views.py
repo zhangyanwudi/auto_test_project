@@ -25,6 +25,8 @@ def _serialize(task):
         'group_name': task.group_name,
         'start_date': task.start_date.isoformat(),
         'end_date': task.end_date.isoformat(),
+        'dev_start_date': task.dev_start_date.isoformat() if task.dev_start_date else '',
+        'dev_end_date': task.dev_end_date.isoformat() if task.dev_end_date else '',
         'progress': task.progress,
         'status': task.status,
         'color': task.color,
@@ -44,6 +46,17 @@ def _validated(body):
         return None, '日期或进度格式无效'
     if end < start:
         return None, '结束日期不能早于开始日期'
+    raw_dev_start = body.get('dev_start_date') or ''
+    raw_dev_end = body.get('dev_end_date') or ''
+    if bool(raw_dev_start) != bool(raw_dev_end):
+        return None, '开发时间请同时填写开始和结束日期'
+    try:
+        dev_start = date.fromisoformat(str(raw_dev_start)) if raw_dev_start else None
+        dev_end = date.fromisoformat(str(raw_dev_end)) if raw_dev_end else None
+    except (TypeError, ValueError):
+        return None, '开发时间格式无效'
+    if dev_start and dev_end < dev_start:
+        return None, '开发结束时间不能早于开始时间'
     if progress < 0 or progress > 100:
         return None, '进度须在 0 到 100 之间'
     status = str(body.get('status') or '未进行')
@@ -58,6 +71,8 @@ def _validated(body):
         'group_name': str(body.get('group_name') or '项目任务').strip()[:100] or '项目任务',
         'start_date': start,
         'end_date': end,
+        'dev_start_date': dev_start,
+        'dev_end_date': dev_end,
         'progress': progress,
         'status': status,
         'color': color,
