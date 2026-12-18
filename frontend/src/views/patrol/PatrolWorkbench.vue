@@ -191,6 +191,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { requestWithToken } from '../../common/request.js'
 import ChatMessageList from '../../components/chat/ChatMessageList.vue'
+import { mergePatrolTimeline } from '../../utils/patrolTimeline.js'
 import {
   createSession, fetchSession, exploreSession, lookupSession, clearChat, fetchCaseNames,
   verifySession, generateCase, confirmWrite, fetchJob, fetchProjects, prepareProject, repairSession,
@@ -420,58 +421,11 @@ const stageEvents = computed(() => {
   return out
 })
 
-// 对话时间线 = 会话保存的对话上下文（也就是提交给 AI 的内容）+ 尚未落库的实时事件
-// 同一个 ts 的消息与事件是同一句话（后端用同一时间戳），按 ts 去重只显示一次
-const timeline = computed(() => {
-  // 已落库的对话（chat）与实时事件（events）按 ts 归并为同一条时间线，
-  // 避免两段数据简单拼接导致过程提示与 AI 回复错位。两者 ts 同为毫秒时间戳（后端统一）。
-  const items = []
-  const seenTs = new Set()
-  const messages = (session.value && session.value.chat) || []
-  messages.forEach((m, i) => {
-    if (!m.content) return
-    if (m.ts) seenTs.add(m.ts)
-    items.push({ ts: m.ts || 0, seq: i, type: m.role === 'user' ? 'user' : 'ai', text: m.content, images: [] })
-  })
-  events.value.forEach((e, i) => {
-    const ts = e.ts || 0
-    if (e.type === 'user') {
-      // 用户消息已由 chat 落库展示，同 ts 的事件只用于即时回显，去重
-      if (ts && seenTs.has(ts)) return
-      if (ts) seenTs.add(ts)
-      items.push({ ts, seq: 100000 + i, type: 'user', text: e.text, images: e.images || (e.image ? [e.image] : []) })
-      return
-    }
-    if (e.type === 'shot') { items.push({ ts, seq: 100000 + i, type: 'shot', path: e.path, text: e.text }); return }
-    if (e.type !== 'assistant' && e.type !== 'stage' && e.type !== 'error') return
-    if (!e.text) return
-    if (ts && seenTs.has(ts)) return
-    if (ts) seenTs.add(ts)
-    // 过程提示（stage/error）与 AI 回复（assistant）分开：过程不冒充 AI 的话
-    const type = e.type === 'assistant' ? 'ai' : 'process'
-    items.push({ ts, seq: 100000 + i, type, text: e.text })
-  })
-  // 稳定排序：先按 ts，同 ts 保持原顺序
-  items.sort((a, b) => (a.ts - b.ts) || (a.seq - b.seq))
-  // 失败截图只展示一次（按路径去重）
-  const out = []
-  const shown = new Set()
-  for (const it of items) {
-    if (it.type === 'shot') {
-      if (!it.path || shown.has(it.path)) continue
-      shown.add(it.path)
-      out.push(it)
-      continue
-    }
-    out.push(it)
-    const p = shotPathOf(it.text)
-    if (p && !shown.has(p)) {
-      shown.add(p)
-      out.push({ type: 'shot', path: p, text: '失败现场截图（页面停留在失败时的状态）' })
-    }
-  }
-  return out
-})
+// 聊天消息通过 chat_id 与回显事件配对；event_id 去重重复轮询的同一事件。
+// 时间戳只用于排序，不再作为全局唯一键，避免吞掉同毫秒产生的其它事件。
+const timeline = computed(() => mergePatrolTimeline(
+  (session.value && session.value.chat) || [], events.value, shotPathOf,
+))
 const okCount = computed(() => steps.value.filter((s) => s.status === 'ok' || s.status === 'boundary').length)
 const failedStep = computed(() => [...steps.value].reverse().find((s) => s.status === 'failed'))
 const isActive = computed(() => running.value || (session.value && session.value.status === 'exploring'))

@@ -1,0 +1,13 @@
+{
+  "goal": "达人管理--达人库--发起合作",
+  "built_at": "2026-12-18 17:05:18",
+  "nodes": [],
+  "status": "draft",
+  "write_confirmed": false,
+  "spec": "/Users/admin/Desktop/ZnYan/auto_test_project/backend/page_patrol/requirements/达人管理--达人库--发起合作.md",
+  "library": {
+    "module": "达人管理",
+    "page": "达人库"
+  },
+  "failed_candidates": {}
+}

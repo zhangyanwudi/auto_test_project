@@ -39,7 +39,10 @@ TS_TOKEN = '{{ts}}'
 
 
 def extract_target(content):
-    """元素目标取法：行首「X」优先；否则取动词后的「X」；否则取第一个「X」。"""
+    """元素目标取法：行内按钮优先取按钮文字，其他步骤按行首/动词后的目标识别。"""
+    row_click = _CLICK_ROW_SENTENCE.match(content)
+    if row_click:
+        return row_click.group(2)
     m = re.match(r'^「(.+?)」', content)
     if m:
         return m.group(1)
@@ -52,7 +55,8 @@ def extract_target(content):
 
 ALLOWED_PLACEHOLDERS = ('{{ts}}', '{{user_name}}')
 
-# 行句式（8.1）：第 N 行的「列」选择/录入/上传「值」→ 表格动作；row 为 0 起的行号
+# 行句式：行内按钮引用数据行，表格动作引用具体行号与列。
+_CLICK_ROW_SENTENCE = re.compile(r'^点击「([^」]+)」那一行内的「([^」]+)」$')
 _ROW_SENTENCE = re.compile(r'^第 (\d+) 行的「([^」]+)」(选择|录入|上传)「([^」]+)」$')
 _ROW_ACTION = {'选择': 'table_select', '录入': 'table_type', '上传': 'table_upload'}
 
@@ -98,7 +102,30 @@ def spec_data(spec_path):
     return data
 
 
-# 草稿句式（页面巡检方案 8.1）：每条操作步骤必须匹配其中之一，否则保存时拒绝。
+_SUPPLEMENT_SUFFIX = re.compile(r'（补充：[^）]*）$')
+_RETRY_SUPPLEMENT_VALUES = {'按当前页面重新识别', '重新识别当前页面'}
+
+
+def _split_step_annotations(text):
+    """拆出步骤正文、导航标记与末尾补充说明，兼容旧版补充说明写在导航标记后。"""
+    core = (text or '').strip()
+    is_nav = False
+    notes = []
+    while True:
+        if core.endswith('（导航）'):
+            is_nav = True
+            core = core[:-len('（导航）')].rstrip()
+            continue
+        match = _SUPPLEMENT_SUFFIX.search(core)
+        if match:
+            notes.insert(0, match.group(0))
+            core = core[:match.start()].rstrip()
+            continue
+        break
+    return core, is_nav, notes
+
+
+# 规范中文步骤句式（页面巡检方案 3.2）：每条内部步骤必须匹配，否则保存前拒绝。
 _DRAFT_SENTENCES = [
     re.compile(r'^(?:点击|选择|录入|上传)「[^」]+」(?:为「[^」]+」)?$'),
     re.compile(r'^点击「[^」]+」(?:并选择「[^」]+」)?$'),
@@ -120,38 +147,50 @@ def check_draft_sentences(content):
         if not m:
             continue
         text = m.group(1)
-        core = text[:-len('（导航）')].rstrip() if text.endswith('（导航）') else text
+        core, _is_nav, _notes = _split_step_annotations(text)
         if not any(p.match(core) for p in _DRAFT_SENTENCES):
             bad.append(text)
     return bad
 
 
 def parse_spec(spec_path):
-    """解析 requirements：返回 (页面路径, 步骤列表)。
+    """从 requirements 文件解析页面路径与步骤。"""
+    with open(spec_path, encoding='utf-8') as f:
+        text = f.read()
+    return parse_spec_text(text, source=spec_path)
+
+
+def parse_spec_text(text, source='<memory>'):
+    """解析 requirements 文本，返回 (页面路径, 步骤列表)。
 
     「## 操作步骤」是唯一的步骤来源，编号连续。步骤末尾标注「（导航）」的为导航步骤（kind=nav），
-    导航步骤点击后等待下一步目标文字出现；其余为页内操作（kind=op）。
+    导航步骤点击后等待下一级菜单出现；其余为页内操作（kind=op）。
     为兼容旧草稿，仍读取「## 页面进入」段落（同样视为导航），且排在操作步骤之前。
     每个步骤 = {seq, kind, page, text, target, action}。
     """
-    with open(spec_path, encoding='utf-8') as f:
-        text = f.read()
     check_placeholders(text)
     page_lines = [l.strip() for l in _section(text, '页面路径').splitlines() if l.strip()]
     page = page_lines[0] if page_lines else ''
     steps = []
 
-    def _add(content, kind):
+    def _add(content, kind, source_text=None):
+        display_text = source_text or content
+        crm = _CLICK_ROW_SENTENCE.match(content)
+        if crm:
+            row, target = crm.group(1), crm.group(2)
+            steps.append({'seq': len(steps) + 1, 'kind': kind, 'page': page, 'text': display_text,
+                          'target': target, 'action': 'click_row', 'row': row, 'intent': False})
+            return
         rm = _ROW_SENTENCE.match(content)
         if rm:
             row, column, verb, value = int(rm.group(1)) - 1, rm.group(2), rm.group(3), rm.group(4)
-            steps.append({'seq': len(steps) + 1, 'kind': kind, 'page': page, 'text': content,
+            steps.append({'seq': len(steps) + 1, 'kind': kind, 'page': page, 'text': display_text,
                           'target': column, 'action': _ROW_ACTION[verb],
                           'row': row, 'column': column, 'value': value})
             return
         action = next((a for verb, a in VERB_ACTIONS if verb in content), 'click')
         intent = content.startswith(('录入「', '选择「'))  # 意图句式：动作由控件类型决定（8.2）
-        steps.append({'seq': len(steps) + 1, 'kind': kind, 'page': page, 'text': content,
+        steps.append({'seq': len(steps) + 1, 'kind': kind, 'page': page, 'text': display_text,
                       'target': extract_target(content), 'action': action, 'intent': intent})
 
     # 旧草稿兼容：「## 页面进入」段落全部视为导航
@@ -163,13 +202,14 @@ def parse_spec(spec_path):
         m = re.match(r'^\s*\d+[\.、]\s*(.+?)\s*$', line)
         if not m:
             continue
-        content = m.group(1)
-        if content.endswith('（导航）'):
-            _add(content[:-len('（导航）')].rstrip(), 'nav')
-        else:
-            _add(content, 'op')
+        original = m.group(1)
+        content, is_nav, notes = _split_step_annotations(original)
+        visible_notes = [note for note in notes
+                         if note[len('（补充：'):-1].strip() not in _RETRY_SUPPLEMENT_VALUES]
+        display_text = content + ''.join(visible_notes) + ('（导航）' if is_nav else '')
+        _add(content, 'nav' if is_nav else 'op', source_text=display_text)
     if not any(s['kind'] == 'op' for s in steps):
-        raise ValueError(f'需求文件没有「## 操作步骤」中的编号步骤：{spec_path}')
+        raise ValueError(f'需求文本没有「## 操作步骤」中的编号步骤：{source}')
     return page, steps
 
 
@@ -209,7 +249,7 @@ def classify(exc):
     return 'env'
 
 
-# 动作类别（页面巡检方案 8.2）：类别是动作的属性；新学到的动作也要声明类别。
+# 动作类别：类别是动作的属性；新学到的动作也要声明类别，AI 只能在同类别内探索。
 ACTION_CATEGORY = {
     'click': '点击', 'click_row': '点击', 'click_css': '点击',
     'type': '录入', 'table_type': '录入',
@@ -235,9 +275,8 @@ ROW_KEYS = ('row', 'column', 'value')
 
 
 def with_row_params(method, step_or_node):
-    """行步骤（第 N 行的「列」…）的行参数覆盖到方法 spec 上（浅拷贝，不改原方法）。
-    行参数来自草稿解析结果；非行步骤原样返回。"""
-    if method.get('action') not in ('table_select', 'table_type', 'table_upload'):
+    """行内按钮/表格动作的行参数覆盖到方法 spec 上（浅拷贝，不改原方法）。"""
+    if method.get('action') not in ('click_row', 'table_select', 'table_type', 'table_upload'):
         return method
     spec = dict(method.get('spec') or {})
     for k in ROW_KEYS:
@@ -312,7 +351,7 @@ def _contract_text():
         return f.read()
 
 
-# 每个动作允许的字段（与执行器 explorer.replay_actions 读取的字段一致，见页面巡检方案第 8 节）
+# 每个动作允许的字段（与执行器 explorer.replay_actions 读取的字段一致；随 AI 请求动态注入）
 ACTION_FIELDS = {
     'click': ['label'],
     'click_row': ['row', 'label'],
@@ -335,7 +374,46 @@ ACTION_FIELDS_TEXT = '动作与字段（只能用下列字段）：\n' + '\n'.jo
     f'- {a}：' + ('、'.join(f) if f else '无') for a, f in ACTION_FIELDS.items()) + '\n'
 
 
-def ai_propose(page, step, inputs, failures, confirmed=False, control=None):
+def _hint_image_blocks(paths):
+    """把工作台上传的参考截图转换为网关可识别的 image_url 消息块。"""
+    import base64
+
+    if not paths:
+        return []
+    if isinstance(paths, (str, os.PathLike)):
+        paths = [paths]
+    if len(paths) > 4:
+        raise ValueError('参考截图最多支持 4 张')
+    from base_utils.logger_base import _log_dir
+
+    root = os.path.realpath(_log_dir)
+    blocks = []
+    for path in paths:
+        real = os.path.realpath(path)
+        try:
+            inside_log_dir = os.path.commonpath((root, real)) == root
+        except ValueError:
+            inside_log_dir = False
+        if not inside_log_dir or not os.path.isfile(real):
+            raise ValueError('参考截图路径无效')
+        with open(real, 'rb') as image_file:
+            data = image_file.read(5 * 1024 * 1024 + 1)
+        if len(data) > 5 * 1024 * 1024:
+            raise ValueError('参考截图超过 5 MB，请缩小图片后重试')
+        if data.startswith(b'\x89PNG\r\n\x1a\n'):
+            mime = 'image/png'
+        elif data.startswith(b'\xff\xd8\xff'):
+            mime = 'image/jpeg'
+        elif data.startswith(b'RIFF') and data[8:12] == b'WEBP':
+            mime = 'image/webp'
+        else:
+            raise ValueError('参考截图格式仅支持 PNG、JPEG 或 WebP')
+        encoded = base64.b64encode(data).decode('ascii')
+        blocks.append({'type': 'image_url', 'image_url': {'url': f'data:{mime};base64,{encoded}'}})
+    return blocks
+
+
+def ai_propose(page, step, inputs, failures, confirmed=False, control=None, hint_images=None):
     """对一个步骤调用 AI，返回校验后的决策 dict。失败抛 ValueError。"""
     from apps.case_govern.case_runner.explorer import (
         _call_ai_vision, _capture_screenshot_b64, _format_observe, _parse_decision, observe_page,
@@ -343,7 +421,7 @@ def ai_propose(page, step, inputs, failures, confirmed=False, control=None):
     observe_text = _format_observe(observe_page(page))
     shot = _capture_screenshot_b64(page)
     system = (
-        '你是页面巡检的探索助手。下面是本次约定文件（页面巡检方案.md）的全文，你必须严格遵守其中第 6 节 AI 探索约定。\n'
+        '你是页面巡检的探索助手。下面是本次约定文件（页面巡检方案.md）的全文；必须遵守第 2 节缓存来源、第 4 节探索流程、第 5 节 AI 输出约束和第 6 节写入边界。\n'
         '只输出一个 JSON 对象：{"reason": "...", "actions": [一个动作], "give_up": false}。\n'
         '每个动作只能使用下表列出的字段，字段名必须完全一致；多写任何字段都视为错误，不得自造字段（如 timeout、column）。\n'
         '正确示例（click_row）：{"action": "click_row", "row": "${inputs.达人昵称}", "label": "创建订单"}\n'
@@ -371,6 +449,9 @@ def ai_propose(page, step, inputs, failures, confirmed=False, control=None):
     content = [{'type': 'text', 'text': user}]
     if shot:
         content.append({'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + shot}})
+    if hint_images:
+        content.append({'type': 'text', 'text': '以下是用户提供的参考截图，仅用于理解目标界面：'})
+        content.extend(_hint_image_blocks(hint_images))
     allowed_inputs = [k for k in inputs if not k.startswith('__')]
     messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': content}]
 
@@ -587,7 +668,7 @@ CONTROL_TO_ACTION = {'date': 'pick_date', 'select': 'select', 'input': 'type', '
 
 
 def run_session(page, steps, plan, lib, inputs, upload, marker, start_seq, confirmed, log, progress=None,
-                scene_lib=None, skip_method_ids=frozenset()):
+                scene_lib=None, skip_method_ids=frozenset(), hint_images=None):
     """从 start_seq 开始逐步执行：先复用候选，全部失败才 AI。
 
     写入边界：未确认（plan.write_confirmed 为 False）时在该步骤前停下，返回 'boundary'。
@@ -636,15 +717,20 @@ def run_session(page, steps, plan, lib, inputs, upload, marker, start_seq, confi
                     is_click = m.get('action') in ('click', 'click_row', 'click_css')
                     before = page_snapshot(page) if is_click else None
                     exec_method(page, with_row_params(m, step), marker, inputs, upload)
-                    if is_click and not page_changed(before, page_snapshot(page)):
+                    after = page_snapshot(page) if is_click else None
+                    navigation_click = step.get('kind') == 'nav' and m.get('action') in ('click', 'click_css')
+                    page_unchanged = is_click and not page_changed(before, after)
+                    if page_unchanged and not navigation_click:
                         from apps.case_govern.case_runner.explorer import ExploreError
                         raise ExploreError(f'点击后页面无变化（候选 {m["id"]}，动作 {m.get("action")}）')
                     store.record_result(owner_lib(m, lib, scene_lib), m['id'], True)
                     done = m
                     src = '场景' if m.get('scene_id') else '页面'
+                    detail = ('导航点击已执行；页面状态未变化，步骤仍会保留并在回放时执行'
+                              if page_unchanged and navigation_click else '')
                     log(f'✅ 步骤 {step["seq"]} 复用方法 {m["id"]}（尝试「{variant}」，来源{src}库，'
                         f'目标「{m.get("target")}」，动作 {m.get("action")}）')
-                    emit(progress, step, 'ok', source='复用', method_id=m['id'])
+                    emit(progress, step, 'ok', source='复用', method_id=m['id'], detail=detail)
                     break
                 except Exception as e:  # noqa: BLE001
                     kind = classify(e)
@@ -656,7 +742,7 @@ def run_session(page, steps, plan, lib, inputs, upload, marker, start_seq, confi
             log(f'🤖 步骤 {step["seq"]} 无可用方法，调用 AI 探索')
             try:
                 decision = ai_propose(page, step, inputs, failures, confirmed=confirmed,
-                                      control=(ctl if ctl != 'unknown' else None))
+                                      control=(ctl if ctl != 'unknown' else None), hint_images=hint_images)
             except Exception as e:  # noqa: BLE001
                 emit(progress, step, 'failed', source='AI', detail=f'AI 探索未成功：{e}')
                 return 'failed', f'步骤 {step["seq"]} AI 探索未成功：{e}' + fail_shot_text(page, marker), pending
@@ -669,7 +755,10 @@ def run_session(page, steps, plan, lib, inputs, upload, marker, start_seq, confi
                 _ai_click = action.get('action') in ('click', 'click_row', 'click_css')
                 _before = page_snapshot(page) if _ai_click else None
                 exec_ai_action(page, action, marker, inputs, upload)
-                if _ai_click and not page_changed(_before, page_snapshot(page)):
+                _after = page_snapshot(page) if _ai_click else None
+                navigation_click = step.get('kind') == 'nav' and action.get('action') in ('click', 'click_css')
+                nav_no_change = _ai_click and not page_changed(_before, _after)
+                if nav_no_change and not navigation_click:
                     from apps.case_govern.case_runner.explorer import ExploreError
                     raise ExploreError(f'点击后页面无变化（AI 动作 {action.get("action")} label={action.get("label")}）')
             except Exception as e:  # noqa: BLE001
@@ -677,7 +766,7 @@ def run_session(page, steps, plan, lib, inputs, upload, marker, start_seq, confi
                 log(f'🔁 步骤 {step["seq"]} AI 动作执行失败，回填错误后重新探索一次：{e}')
                 try:
                     retry = ai_propose(page, step, inputs, failures + [f'AI动作({action.get("action")}): {e}'],
-                                       confirmed=confirmed)
+                                       confirmed=confirmed, hint_images=hint_images)
                 except Exception as e2:  # noqa: BLE001
                     emit(progress, step, 'failed', source='AI', detail=f'修复重试未成功：{e2}')
                     return 'failed', f'步骤 {step["seq"]} 修复重试未成功：{e2}', pending
@@ -686,7 +775,15 @@ def run_session(page, steps, plan, lib, inputs, upload, marker, start_seq, confi
                     return 'failed', f'步骤 {step["seq"]} 修复重试放弃：{retry["reason"]}', pending
                 action = retry['actions'][0]
                 try:
+                    retry_click = action.get('action') in ('click', 'click_row', 'click_css')
+                    retry_before = page_snapshot(page) if retry_click else None
                     exec_ai_action(page, action, marker, inputs, upload)
+                    retry_after = page_snapshot(page) if retry_click else None
+                    navigation_click = step.get('kind') == 'nav' and action.get('action') in ('click', 'click_css')
+                    nav_no_change = retry_click and not page_changed(retry_before, retry_after)
+                    if nav_no_change and not navigation_click:
+                        from apps.case_govern.case_runner.explorer import ExploreError
+                        raise ExploreError(f'点击后页面无变化（AI 修复动作 {action.get("action")}）')
                 except Exception as e3:  # noqa: BLE001
                     emit(progress, step, 'failed', source='AI', detail=f'修复重试动作执行失败：{e3}')
                     return 'failed', f'步骤 {step["seq"]} 修复重试动作执行失败：{e3}', pending
@@ -699,8 +796,10 @@ def run_session(page, steps, plan, lib, inputs, upload, marker, start_seq, confi
                 done, is_new = store.promote(lib, step['target'], step['action'], spec)
             if is_new:
                 pending.append(done['id'])
-            emit(progress, step, 'ok', source='AI', method_id=done['id'],
-                 detail='新方法，待二次验证后入库' if is_new else '')
+            detail = '新方法，待二次验证后入库' if is_new else ''
+            if navigation_click and nav_no_change:
+                detail = (detail + '；' if detail else '') + '导航点击已执行；页面状态未变化，步骤仍会保留并在回放时执行'
+            emit(progress, step, 'ok', source='AI', method_id=done['id'], detail=detail)
         nxt = next((x for x in steps if x['seq'] == step['seq'] + 1), None)
         waited_ms = None
         if nxt is not None and nxt.get('target'):
@@ -924,7 +1023,7 @@ def missing_inputs(spec_path, supplied):
 
 
 def explore(goal, spec_path, plan_path, inputs=None, upload=None, headless=True, budget_minutes=0, log=print,
-            progress=None):
+            progress=None, hint_images=None):
     """探索（第 5 节）。草稿确认即授权执行到写入边界前的步骤；写入边界按草稿默认项（不提交）处理，不再追问。"""
     inputs = resolve_from_cache(inputs)
     miss = missing_inputs(spec_path, inputs)
@@ -952,7 +1051,7 @@ def explore(goal, spec_path, plan_path, inputs=None, upload=None, headless=True,
         failed_ids = frozenset((plan.get('failed_candidates') or {}).get(str(start_seq), []))
         status, info, pending = run_session(page, steps, plan, lib, inputs, upload, mk, start_seq,
                                             confirmed, log, progress, scene_lib=scene_lib,
-                                            skip_method_ids=failed_ids)
+                                            skip_method_ids=failed_ids, hint_images=hint_images)
     return _finish(status, info, pending, plan, plan_path, lib, lib_key, inputs, upload, headless, log, scene_lib,
                    start_seq=start_seq)
 

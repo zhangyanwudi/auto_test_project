@@ -221,7 +221,7 @@ _CASES = [
     {
         "name": "投流管理--添加广告获取视频列表",
         "func": lambda api: api.get_create_ad_video_list_data(count=10),
-        "check": _check_list_has_data_by_none(),
+        "check": _check_list_has_data_by_none,
     },
     {
         "name": "投流管理--查看项目详情",

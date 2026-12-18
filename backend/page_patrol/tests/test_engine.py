@@ -349,6 +349,146 @@ class NavTimeoutMessage(unittest.TestCase):
         self.assertIn('达人管理', msg)
 
 
+class ActiveContract(unittest.TestCase):
+    def test_ai_contract_uses_current_shared_nickname_cache(self):
+        from page_patrol import description_flow
+
+        text = engine._contract_text()
+        self.assertIn('kol_sys.nickname', text)
+        self.assertIn('${inputs.达人昵称}', text)
+        self.assertIn('last_upload.nickname', text)  # 文中要求禁止使用旧键
+        self.assertIn('写入边界', text)
+        # AI 工作台拆解和页面动作探索都必须实际加载这份约定。
+        decompose_system = description_flow.decompose_messages([])[0]['content']
+        self.assertIn('kol_sys.nickname', decompose_system)
+        self.assertIn('第 3 节需求拆解与多轮对话', description_flow.DECOMPOSE_PROMPT)
+        self.assertIn('新输出不得使用字符串步骤或函数调用伪代码', description_flow.DECOMPOSE_PROMPT)
+
+    def test_workbench_steps_use_supported_natural_language_grammar(self):
+        good = '''## 操作步骤
+1. 点击「达人管理」（导航）
+2. 录入「达人昵称」为「${inputs.达人昵称}」
+3. 点击行内「发起合作」
+'''
+        bad = '''## 操作步骤
+1. click(label="达人管理")
+2. type(label="达人昵称", value="${inputs.nickname}")
+'''
+        self.assertEqual(engine.check_draft_sentences(good), [])
+        self.assertEqual(engine.check_draft_sentences(bad), [
+            'click(label="达人管理")',
+            'type(label="达人昵称", value="${inputs.nickname}")',
+        ])
+
+
+class MultimodalDecompose(unittest.TestCase):
+    def test_user_screenshots_are_added_to_latest_user_message(self):
+        from page_patrol import description_flow
+
+        image_block = {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,test'}}
+        with mock.patch.object(engine, '_hint_image_blocks', return_value=[image_block]) as encode:
+            messages = description_flow.decompose_messages(
+                [{'role': 'user', 'content': '图二'}], hint_images=['/logs/diagram-2.png'])
+
+        encode.assert_called_once_with(['/logs/diagram-2.png'])
+        self.assertEqual(messages[-1]['role'], 'user')
+        self.assertIsInstance(messages[-1]['content'], list)
+        self.assertIn({'type': 'text', 'text': '图二'}, messages[-1]['content'])
+        self.assertIn(image_block, messages[-1]['content'])
+
+
+class ActiveNavigation(unittest.TestCase):
+    def test_retry_annotations_do_not_turn_nav_step_into_operation(self):
+        spec_text = '''# 达人管理--达人库--发起合作
+
+## 页面路径
+达人管理--达人库
+
+## 操作步骤
+1. 点击「达人管理」（导航）（补充：按当前页面重新识别）（补充：按当前页面重新识别）
+2. 点击「查询」
+'''
+        self.assertEqual(engine.check_draft_sentences(spec_text), [])
+        _page, steps = engine.parse_spec_text(spec_text)
+        self.assertEqual(steps[0]['kind'], 'nav')
+        self.assertEqual(steps[0]['target'], '达人管理')
+        self.assertEqual(steps[0]['text'], '点击「达人管理」（导航）')
+
+    def test_nav_click_is_executed_and_recorded_without_page_change(self):
+        page = _StubPage()
+        lib = _lib_with([_m('m_0001', '达人管理', 'click', {'label': '达人管理'})])
+        plan = {'nodes': []}
+        step = {'seq': 1, 'kind': 'nav', 'page': '达人管理--达人库', 'target': '达人管理',
+                'text': '点击「达人管理」（导航）', 'action': 'click', 'intent': False}
+        events = []
+
+        with mock.patch.object(engine, 'page_snapshot', return_value={'url': 'same', 'controls': set()}), \
+             mock.patch.object(engine, 'exec_method') as click, \
+             mock.patch.object(engine, 'ai_propose') as ai:
+            status, _info, pending = engine.run_session(
+                page, [step], plan, lib, {}, None, 'marker', 1, False, lambda _text: None,
+                progress=events.append, scene_lib={'scenes': []})
+
+        self.assertEqual(status, 'done')
+        click.assert_called_once()
+        self.assertEqual(pending, [])
+        self.assertEqual(events[0]['status'], 'ok')
+        self.assertEqual(events[0]['source'], '复用')
+        self.assertIn('页面状态未变化', events[0]['detail'])
+        self.assertEqual(plan['nodes'][0]['method_id'], 'm_0001')
+        ai.assert_not_called()
+
+    def test_ai_nav_click_no_change_is_accepted_and_recorded(self):
+        page = _StubPage()
+        lib = _lib_with([])
+        plan = {'nodes': []}
+        step = {'seq': 1, 'kind': 'nav', 'page': '达人管理--达人库', 'target': '达人管理',
+                'text': '点击「达人管理」（导航）', 'action': 'click', 'intent': False}
+        events = []
+        decision = {'give_up': False, 'actions': [{'action': 'click', 'label': '达人管理'}]}
+
+        with mock.patch.object(engine, 'page_snapshot', return_value={'url': 'same', 'controls': set()}), \
+             mock.patch.object(engine, 'ai_propose', return_value=decision), \
+             mock.patch.object(engine, 'exec_ai_action') as click:
+            status, _info, pending = engine.run_session(
+                page, [step], plan, lib, {}, None, 'marker', 1, False, lambda _text: None,
+                progress=events.append, scene_lib={'scenes': []})
+
+        self.assertEqual(status, 'done')
+        click.assert_called_once()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(plan['nodes'][0]['target'], '达人管理')
+        self.assertEqual(events[0]['status'], 'ok')
+        self.assertIn('页面状态未变化', events[0]['detail'])
+
+
+class HintImages(unittest.TestCase):
+    def test_hint_image_is_encoded_as_gateway_compatible_data_url(self):
+        from base_utils import logger_base
+
+        with tempfile.TemporaryDirectory() as d:
+            image_path = os.path.join(d, 'reference.png')
+            with open(image_path, 'wb') as f:
+                f.write(b'\x89PNG\r\n\x1a\nimage-data')
+            with mock.patch.object(logger_base, '_log_dir', d):
+                blocks = engine._hint_image_blocks([image_path])
+
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0]['type'], 'image_url')
+        self.assertTrue(blocks[0]['image_url']['url'].startswith('data:image/png;base64,'))
+
+    def test_hint_image_rejects_paths_outside_log_directory(self):
+        from base_utils import logger_base
+
+        with tempfile.TemporaryDirectory() as allowed, tempfile.TemporaryDirectory() as outside:
+            image_path = os.path.join(outside, 'reference.png')
+            with open(image_path, 'wb') as f:
+                f.write(b'\x89PNG\r\n\x1a\nimage-data')
+            with mock.patch.object(logger_base, '_log_dir', allowed):
+                with self.assertRaisesRegex(ValueError, '路径无效'):
+                    engine._hint_image_blocks([image_path])
+
+
 class PickDate(unittest.TestCase):
     def test_pick_date_accepted_by_ai_whitelist(self):
         from page_patrol import store

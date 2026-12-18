@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from apps.ai_helper import chat_store
 from apps.ai_helper.gateway import call_agent_gateway
-from apps.patrol import precondition
+from apps.patrol import chat_events, precondition
 from apps.patrol.models import (ZPatrolCase, ZPatrolRun, ZPatrolSession,
                                 ZPatrolSuite, ZPatrolSuiteItem)
 from page_patrol import assistant, description_flow, engine, store
@@ -38,6 +38,11 @@ PATROL_DIR = os.path.dirname(REQUIREMENTS_DIR)  # page_patrol 目录：cases / e
 
 MAX_RETRY = 5          # 同一会话/用例最多补充描述次数
 MAX_AI_ROUNDS = 3      # 单步 AI 重识别轮次（由引擎内部实现，这里只做展示口径）
+_RETRY_CURRENT_PAGE_HINTS = {'按当前页面重新识别', '重新识别当前页面'}
+
+
+def _is_retry_current_page(text):
+    return (text or '').strip() in _RETRY_CURRENT_PAGE_HINTS
 
 
 # ── 任务表 ────────────────────────────────────────────────────────────
@@ -98,13 +103,13 @@ def _persist_events(session_id, event=None, reset=False):
 def emit(job_id, event):
     """写入一条事件。event 至少含 type；其余字段原样透传给前端。
 
-    调用方给了 ts 就沿用（对话消息与它的展示事件共用同一个 ts，便于前端去重）。
+    event_id 用于事件去重；ts 只用于时间排序，不作为消息唯一标识。
     """
     with _LOCK:
         job = _JOBS.get(job_id)
         if job is None:
             return
-        event = dict(event)
+        event = chat_events.with_event_id(event)
         event.setdefault('ts', int(time.time() * 1000))
         job['events'].append(event)
         job['updated_at'] = time.time()
@@ -260,7 +265,7 @@ CHAT_MAX_CHARS = chat_store.DEFAULT_MAX_CHARS
 
 
 def load_chat(session):
-    """会话的对话消息列表：[{role, content, ts}]。role 为 user / assistant。"""
+    """会话的对话消息列表：[{id?, role, content, ts}]。role 为 user / assistant。"""
     return chat_store.load_json_list(session.chat)
 
 
@@ -273,9 +278,18 @@ def append_chat(session, role, content, ts=None):
     """追加一条对话消息并落库；返回这条消息（含 ts），便于事件与上下文用同一个时间戳去重。"""
     messages = load_chat(session)
     msg = chat_store.make_message(role, content, ts=ts)
+    msg['id'] = uuid.uuid4().hex
     messages.append(msg)
     messages = chat_store.trim_messages(messages, CHAT_MAX_MESSAGES, CHAT_MAX_CHARS)
     save_chat(session, messages)
+    return msg
+
+
+def _emit_chat(job_id, session, role, content, event_type=None, **extra):
+    """落库聊天消息并发出带同一 chat_id 的实时事件。"""
+    msg = append_chat(session, role, content)
+    event = chat_events.paired_chat_event(msg, event_type or role, content, **extra)
+    emit(job_id, event)
     return msg
 
 
@@ -369,6 +383,17 @@ def precheck(job_id, project, headless=True):
     return res.ok
 
 
+def _session_precheck(job_id, session, project=None):
+    """自然语言意图已理解后再检查项目环境；失败时同步收敛会话状态。"""
+    update_job(job_id, stage='前置条件检查')
+    if precheck(job_id, project if project is not None else session.project):
+        return True
+    session.status = 'failed'
+    session.error = '前置条件未就绪'
+    session.save(update_fields=['status', 'error', 'update_time'])
+    return False
+
+
 def _project_of_case(case):
     """用例所属项目：取来源会话的项目。来源会话不存在时返回空串（不做前置检查）。"""
     if not case.session_id:
@@ -419,8 +444,7 @@ def _repair_reply(session, job_id, case_name, spec_path, failed_seq, reason='', 
         logger.warning('AI 修复说明生成失败，使用兜底文案：%s', e)
         reply = fallback
     if reply:
-        append_chat(session, 'assistant', reply)
-        emit(job_id, {'type': 'assistant', 'text': reply})
+        _emit_chat(job_id, session, 'assistant', reply)
     return reply
 
 
@@ -448,25 +472,31 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
     session.save(update_fields=['case_id', 'case_name', 'plan_path', 'status', 'error', 'update_time'])
     # 用户这条进对话上下文；对话区显示的就是上下文内容
     if supplement:
-        msg = append_chat(session, 'user', supplement)
-        emit(job_id, {'type': 'user', 'text': supplement, 'ts': msg['ts'],
-                      **({'images': image_paths} if image_paths else {})})
+        _emit_chat(job_id, session, 'user', supplement,
+                   **({'images': image_paths} if image_paths else {}))
 
-    update_job(job_id, stage='前置条件检查')
-    if not precheck(job_id, _project_of_case(case)):
-        session.status = 'failed'
-        session.error = '前置条件未就绪'
-        session.save(update_fields=['status', 'error', 'update_time'])
-        return
+    # 先让 AI 理解「这条描述对应第几步」；需要澄清时直接结束，不启动浏览器前置检查。
+    # 这样用户回复编号/补充说明时，不会先被前置条件流程打断。
 
-    # 先解析「这条描述对应第几步」，不明白就向用户确认，不擅自猜一个起点去改
     # （按「最近失败步」猜很容易把说明写到别的步骤上，改错位置的代价比多问一句大）
     pending = _load_pending(tmp_plan)
     confirmed_pending = pending if (pending and _is_confirm_reply(supplement)) else None
+    retry_current_page = _is_retry_current_page(supplement)
     if confirmed_pending:
         # 用户已回「确认」：按上一条提问里定位到的步骤执行，不再重新解析、也不再次提问。
-        # 之前漏了这一步，待确认记录里的 confident 仍是 False，会重新进入提问分支造成死循环。
         target = {**confirmed_pending, 'confident': True}
+    elif retry_current_page:
+        # 这是明确的重试按钮意图，不是需要 AI 解释的自然语言修复描述。
+        retry_seq, _failed_url = _last_failure(case)
+        retry_seq = retry_seq or _first_unready_seq(case.name, spec_path=tmp_spec, plan_path=tmp_plan)
+        try:
+            _, retry_steps = engine.parse_spec(tmp_spec)
+        except Exception:  # noqa: BLE001
+            retry_steps = []
+        retry_step = next((step for step in retry_steps if step['seq'] == retry_seq), {})
+        target = {'seq': retry_seq, 'step_text': retry_step.get('text'), 'change': None,
+                  'confident': bool(retry_seq),
+                  'question': '无法确定要重新识别的步骤，请指定步骤号。'}
     else:
         target = resolve_repair_target(case.name, supplement, spec_path=tmp_spec)
     if not target.get('confident'):
@@ -487,7 +517,8 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
     _clear_pending(tmp_plan)
     seq = target.get('seq')
     # 用户回「确认」时用当初那条描述的原文改写，而不是「确认」两个字
-    effective = (target.get('supplement') or supplement) if confirmed_pending else supplement
+    effective = (None if retry_current_page else
+                 (target.get('supplement') or supplement) if confirmed_pending else supplement)
     change_pair = target.get('change')
     if seq is None:
         seq, _failed_url = _last_failure(case)
@@ -499,7 +530,8 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
         update_job(job_id, status='failed', error='未能确定失败步骤', stage='修复失败')
         return
 
-    # 修复说明也走对话：由 AI 结合用例与失败信息说明它打算怎么修
+    # 先把 AI 对修复目标的理解反馈给用户，再运行可能启动浏览器的前置检查。
+    # 修复说明也走对话：由 AI 结合对话上下文与失败信息说明它打算怎么修
     hint = ''
     if change_pair and target.get('step_text'):
         hint = f'第 {seq} 步「{target["step_text"]}」，把「{change_pair[0]}」改为「{change_pair[1]}」'
@@ -507,7 +539,8 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
                   fallback=(f'第 {seq} 步及之后将在临时节点上重新探索'
                             if seq > 1 else '从第 1 步开始在临时节点上重新探索'))
     emit(job_id, {'type': 'locate', 'seq': seq, 'text': f'第 {seq} 步及之后将在临时节点上重新探索'})
-    emit(job_id, {'type': 'locate', 'seq': seq, 'text': f'第 {seq} 步及之后将在临时节点上重新探索'})
+    if not _session_precheck(job_id, session, _project_of_case(case)):
+        return
     if effective or change_pair:
         _apply_supplement(case.name, seq, effective, spec_path=tmp_spec, change=change_pair)
         emit(job_id, {'type': 'supplement', 'seq': seq, 'text': effective})
@@ -818,10 +851,15 @@ def _apply_supplement(name, seq, supplement, spec_path=None, change=None):
         m = pat.match(line.strip())
         if m:
             body = m.group(1)
-            if pair and pair[0] in body:
-                lines[i] = f'{seq}. {body.replace(pair[0], pair[1], 1)}'
-            else:
-                lines[i] = f'{seq}. {body}（补充：{(supplement or "").strip()}）'
+            core, is_nav, notes = engine._split_step_annotations(body)
+            notes = [note for note in notes
+                     if not _is_retry_current_page(note[len('（补充：'):-1])]
+            if pair and pair[0] in core:
+                core = core.replace(pair[0], pair[1], 1)
+            elif supplement and not _is_retry_current_page(supplement):
+                notes.append(f'（补充：{supplement.strip()}）')
+            nav_suffix = '（导航）' if is_nav else ''
+            lines[i] = f'{seq}. {core}{"".join(notes)}{nav_suffix}'
             break
     else:
         return
@@ -829,32 +867,35 @@ def _apply_supplement(name, seq, supplement, spec_path=None, change=None):
         f.write('\n'.join(lines) + '\n')
 
 
-def decompose(history, allow_empty=False):
-    """对话上下文 → (名称, 步骤列表, 给用户看的自然语言回复)。
+def decompose(history, allow_empty=False, hint_images=None):
+    """对话上下文 → (名称、步骤列表、回复)；需要视觉理解时把截图送给 explore_model。
 
-    history: 消息列表 [{'role','content'}]，即页面上的对话内容（代码只按顺序原样提交）。
-    多轮如何合并、何时该反问，全部由约定文件第 5.4 节规定并交给 AI 判断。
-    allow_empty=True 时允许只回复不拆解（用户在提问）。
-    输出不合规时把具体错误回填给 AI 重写一次；仍不合规抛 ValueError。
+    history: 消息列表 [{'role','content'}]，即页面上的对话内容。
+    多轮规则由约定文件第 3.1 节决定；hint_images 是本轮附图的受控日志文件路径。
     """
-    messages = description_flow.decompose_messages(history)
-    reply = call_agent_gateway(messages)
+    messages = description_flow.decompose_messages(history, hint_images=hint_images)
+    model = None
+    if hint_images:
+        from apps.ai_helper.gateway import load_config
+        model = load_config().get('explore_model') or None
+    reply = call_agent_gateway(messages, model=model) if model else call_agent_gateway(messages)
     try:
         return description_flow.parse_decompose(reply, allow_empty=allow_empty)
     except ValueError as e:
         retry = messages + [
             {'role': 'assistant', 'content': reply if isinstance(reply, str) else str(reply)},
             {'role': 'user', 'content': f'上面的输出不合规：{e}。'
-                                        '请重新输出一个 JSON 对象，严格遵守约定文件的第 5.1 节（最小步骤）、'
-                                        '第 5.2 节（输出格式）与第 8 节（动作写法），不要增加其它文字。'},
+                                        '请重新输出一个 JSON 对象，steps 使用约定文件第 3.2 节的结构化动作对象，'
+                                        '仅使用白名单 action 和字段，并遵守第 2 节缓存字段规则；不要增加其它文字。'},
         ]
-        return description_flow.parse_decompose(call_agent_gateway(retry), allow_empty=allow_empty)
+        retry_reply = call_agent_gateway(retry, model=model) if model else call_agent_gateway(retry)
+        return description_flow.parse_decompose(retry_reply, allow_empty=allow_empty)
 
 
 def _parse_steps_of(name, steps):
     """把拆解出的操作列表解析成引擎步骤（含 seq/action/target），用于查方法库覆盖情况。"""
     try:
-        _, parsed = engine.parse_steps_text(description_flow.build_spec(name, steps))
+        _, parsed = engine.parse_spec_text(description_flow.build_spec(name, steps))
         return parsed
     except (ValueError, KeyError):
         logger.debug('解析拆解步骤失败：%s', name, exc_info=True)
@@ -899,14 +940,15 @@ def start_explore(session_id, description=None, seq=None, supplement=None, image
 
 
 def _spec_steps(spec_path):
-    """读取 spec 中「操作步骤」一节的步骤文字列表（按原顺序）。"""
+    """读取并规范化 spec 步骤，剥离重试按钮误写入的纯控制提示。"""
     if not os.path.isfile(spec_path):
         return []
-    text = open(spec_path, encoding='utf-8').read()
-    m = re.search(r'## 操作步骤[^\n]*\n(.*?)(?=\n## |\Z)', text, re.S)
-    if not m:
+    try:
+        _page, steps = engine.parse_spec(spec_path)
+        return [step['text'] for step in steps]
+    except (OSError, ValueError):
+        logger.warning('解析步骤文件失败：%s', spec_path, exc_info=True)
         return []
-    return [mm.group(1).strip() for mm in re.finditer(r'^\d+\.\s*(.+)$', m.group(1), re.M)]
 
 
 def _is_append(session, description, seq, tmp_plan):
@@ -940,43 +982,73 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
     work_spec = tmp_spec or session.spec_path
     append_mode = bool(session.case_name) and bool(description) and \
         _is_append(session, description, seq, work_plan)
+    repair_understanding = False
+    repair_change = None
     if append_mode:
         # 新描述是在现有流程之后追加步骤：保留原描述，后面按新增步骤拆解、接在末尾探索
         pass
     elif (session.case_id or session.case_name) and description:
         supplement = supplement or description
         description = None
-        if not seq:
-            # 优先按用户描述里写明的步号，其次描述里点名要改的那一步，最后第一个未完成步骤
-            seq = (_step_hint(supplement)
-                   or _locate_by_change(session.case_name, supplement, spec_path=tmp_spec)
-                   or _first_unready_seq(session.case_name, spec_path=tmp_spec, plan_path=tmp_plan) or 1)
+        repair_understanding = True
     elif (session.case_id or session.case_name) and supplement:
-        # 前端带了失败步骤 seq，但用户描述里明确指定了步号或点名了要改的步骤时，以描述为准
-        seq = (_step_hint(supplement)
-               or _locate_by_change(session.case_name, supplement, spec_path=tmp_spec) or seq)
+        # UI 的快捷「重新识别」操作已明确步骤；其他自然语言补充先由 AI 定位/澄清。
+        if not _is_retry_current_page(supplement):
+            repair_understanding = True
+        else:
+            seq = _step_hint(supplement) or seq
     session.status = 'exploring'
     session.error = ''
     session.save(update_fields=['status', 'error', 'update_time'])
     # 用户这条先进对话并立即显示：否则前置条件检查等过程事件会排在用户描述前面，顺序不对
     user_text = supplement or description
     if user_text:
-        msg = append_chat(session, 'user', user_text)
-        emit(job_id, {'type': 'user', 'text': user_text, 'ts': msg['ts'],
-                      **({'images': image_paths} if image_paths else {})})
-    update_job(job_id, stage='前置条件检查')
-    if not precheck(job_id, session.project):
-        session.status = 'failed'
-        session.error = '前置条件未就绪'
-        session.save(update_fields=['status', 'error', 'update_time'])
-        return
-    update_job(job_id, stage='解析描述')
+        _emit_chat(job_id, session, 'user', user_text,
+                   **({'images': image_paths} if image_paths else {}))
+    if repair_understanding:
+        target = resolve_repair_target(session.case_name, supplement, spec_path=tmp_spec)
+        if not target.get('confident'):
+            question = target.get('question') or '请说明要修复第几步，以及希望如何调整。'
+            _emit_chat(job_id, session, 'assistant', question)
+            session.status = 'clarify'
+            session.error = ''
+            session.save(update_fields=['status', 'error', 'update_time'])
+            update_job(job_id, status='done', stage='等待用户补充', result={'clarify': question})
+            return
+        seq = target.get('seq') or seq
+        repair_change = target.get('change')
     ts = None
+    prechecked = False
 
     logger.info('探索分支：append_mode=%s case_name=%s case_id=%s seq=%s description=%s',
                 append_mode, session.case_name, session.case_id, seq, bool(description))
+    append_old_steps = append_new_steps = None
     if append_mode:
-        # 约定 5.5：先回放已成功的步骤。通过则保留全部；不通过则删除失败步及之后，按新描述修复探索
+        # 先理解新增描述；有歧义时先澄清，不启动前置检查或浏览器。
+        append_old_steps = _spec_steps(work_spec)
+        kept_text = '\n'.join(f'{i}. {t}' for i, t in enumerate(append_old_steps, 1)) or '（无）'
+        request = (f'已保留的步骤（已验证，不要重复输出）：\n{kept_text}\n\n'
+                   f'本次描述（从第 {len(append_old_steps) + 1} 步起修复或追加）：\n{description}\n\n'
+                   f'只输出从第 {len(append_old_steps) + 1} 步开始的新步骤，不要重复已保留的步骤。')
+        update_job(job_id, stage='AI 理解新增描述')
+        _ai_name, append_new_steps, reply = decompose(request, allow_empty=True, hint_images=image_paths or None)
+        if reply:
+            _emit_chat(job_id, session, 'assistant', reply)
+        else:
+            emit(job_id, {'type': 'assistant', 'text': '（AI 未给出说明）'})
+        if not append_new_steps:
+            session.status = 'clarify'
+            session.error = ''
+            session.save(update_fields=['status', 'error', 'update_time'])
+            update_job(job_id, status='done', stage='等待用户补充', result={'chat': True})
+            return
+        if not _session_precheck(job_id, session):
+            return
+        prechecked = True
+
+    if append_mode:
+        # AI 已理解新增步骤并通过前置条件后，再回放已完成的前缀。通过则保留全部；
+        # 若前缀回放失败，再针对实际失败点修正新步骤。
         update_job(job_id, stage='回放已有步骤')
         emit(job_id, {'type': 'stage', 'text': '先回放已成功的步骤…'})
         pre = assistant.replay(session.case_name, {}, progress=_on_event(job_id), raw_progress=True,
@@ -1000,24 +1072,27 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
             store.save_plan(work_plan, plan)
             keep = fail - 1
             emit(job_id, {'type': 'stage', 'text': f'第 {fail} 步回放不通过，已删除该步及之后的步骤，按新描述修复探索'})
-        update_job(job_id, stage='AI 拆解新增步骤')
         old_steps = _spec_steps(work_spec)[:keep]
-        # 约定 5.5：AI 需要知道已保留的步骤，才能判断从哪一步开始；只输出修复点之后的新步骤
-        kept_text = '\n'.join(f'{i}. {t}' for i, t in enumerate(old_steps, 1)) or '（无）'
-        request = (f'已保留的步骤（已验证，不要重复输出）：\n{kept_text}\n\n'
-                   f'本次描述（从第 {len(old_steps) + 1} 步起修复或追加）：\n{description}\n\n'
-                   f'只输出从第 {len(old_steps) + 1} 步开始的新步骤，不要重复已保留的步骤。')
-        _ai_name, new_steps, reply = decompose(request, allow_empty=False)
-        if reply:
-            append_chat(session, 'assistant', reply)
-        emit(job_id, {'type': 'assistant', 'text': reply or '（AI 未给出说明）'})
-        if not new_steps:
-            session.status = 'clarify'
-            session.error = ''
-            session.save(update_fields=['status', 'error', 'update_time'])
-            update_job(job_id, status='done', stage='等待用户补充', result={'chat': True})
-            return
+        new_steps = append_new_steps
+        if keep < len(append_old_steps):
+            # 旧前缀在真实回放中失败，已理解过的步骤基于旧前缀不再适用，重新按失败点后的前缀理解。
+            update_job(job_id, stage='AI 修正追加步骤')
+            kept_text = '\n'.join(f'{i}. {t}' for i, t in enumerate(old_steps, 1)) or '（无）'
+            request = (f'已保留的步骤（已验证，不要重复输出）：\n{kept_text}\n\n'
+                       f'本次描述（从第 {len(old_steps) + 1} 步起修复或追加）：\n{description}\n\n'
+                       f'只输出从第 {len(old_steps) + 1} 步开始的新步骤，不要重复已保留的步骤。')
+            _ai_name, new_steps, reply = decompose(request, allow_empty=True, hint_images=image_paths or None)
+            if reply:
+                _emit_chat(job_id, session, 'assistant', reply)
+            if not new_steps:
+                session.status = 'clarify'
+                session.error = ''
+                session.save(update_fields=['status', 'error', 'update_time'])
+                update_job(job_id, status='done', stage='等待用户补充', result={'chat': True})
+                return
         all_steps = old_steps + new_steps
+        steps = all_steps
+        name = session.case_name
         # 临时 spec 重写为「原有步骤 + 新增步骤」；正式 spec 不动
         with open(work_spec, 'w', encoding='utf-8') as f:
             f.write(description_flow.build_spec(session.case_name, all_steps))
@@ -1030,10 +1105,10 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
         context = chat_context(session)
         # 拆解结果确认：用户回「确认」时，用上一轮保存的拆解列表直接开始探索，不重新拆解
         pending = _load_decomp(session_id)
-        if pending and _is_confirm_reply(description):
+        confirmed_decomp = bool(pending and _is_confirm_reply(description))
+        if confirmed_decomp:
             reply = f'已确认，按上一轮拆出的 {len(pending["steps"])} 步开始回放与探索。'
-            append_chat(session, 'assistant', reply)
-            emit(job_id, {'type': 'assistant', 'text': reply})
+            _emit_chat(job_id, session, 'assistant', reply)
             _clear_decomp(session_id)
             name, steps = pending['name'], pending['steps']
         else:
@@ -1047,13 +1122,14 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
 
             threading.Thread(target=_heartbeat, daemon=True).start()
             try:
-                ai_name, steps, reply = decompose(context, allow_empty=True)
+                ai_name, steps, reply = decompose(context, allow_empty=True, hint_images=image_paths or None)
             finally:
                 stop_hb.set()
             # AI 的自然语言回复就是对话里 AI 那一条
             if reply:
-                append_chat(session, 'assistant', reply)
-            emit(job_id, {'type': 'assistant', 'text': reply or '（AI 未给出说明）'})
+                _emit_chat(job_id, session, 'assistant', reply)
+            else:
+                emit(job_id, {'type': 'assistant', 'text': '（AI 未给出说明）'})
             if not steps:
                 # 用户只是提问或描述不清：把对话停在等待用户补充
                 session.status = 'clarify'
@@ -1073,25 +1149,28 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
             covered, missing = _library_covers(name, parsed_steps)
             for i, s in enumerate(steps, 1):
                 emit(job_id, {'type': 'step', 'seq': i, 'text': s, 'status': 'pending'})
-            if not covered:
+            if not covered and not confirmed_decomp:
                 _save_decomp(session_id, name, steps)
                 ask = ('以下步骤还没有可用方法，需要我现场学习：' + '；'.join(missing[:8]) +
                        '。确认后我就按这个列表开始探索；要调整请直接告诉我怎么改。')
-                append_chat(session, 'assistant', ask)
-                emit(job_id, {'type': 'assistant', 'text': ask})
+                _emit_chat(job_id, session, 'assistant', ask)
                 session.status = 'clarify'
                 session.error = ''
                 session.save(update_fields=['status', 'description', 'error', 'update_time'])
                 update_job(job_id, status='done', stage='等待确认拆解结果', result={'steps': steps})
                 return
-            note = '方法库已覆盖全部步骤，直接开始回放，不需要确认。'
-            append_chat(session, 'assistant', note)
-            emit(job_id, {'type': 'assistant', 'text': note})
-            session.save(update_fields=['description', 'update_time'])
-            emit(job_id, {'type': 'stage', 'text': '方法库已覆盖全部步骤，直接开始回放，不需要确认。'})
-            session.save(update_fields=['description', 'update_time'])
+            # 只有 AI 已返回有效步骤且无需用户确认/用户已确认后，才运行可能启动浏览器的前置条件检查。
+            if not _session_precheck(job_id, session):
+                return
+            prechecked = True
+            if covered and not confirmed_decomp:
+                note = '方法库已覆盖全部步骤，直接开始回放，不需要确认。'
+                _emit_chat(job_id, session, 'assistant', note)
+                session.save(update_fields=['description', 'update_time'])
+                emit(job_id, {'type': 'stage', 'text': '方法库已覆盖全部步骤，直接开始回放，不需要确认。'})
+                session.save(update_fields=['description', 'update_time'])
 
-        # 写缓存也是步骤（action=cache），与页面步骤统一由执行器按顺序处理（页面巡检方案 8）
+        # 缓存由受控运行逻辑处理；工作台拆解步骤只保存页面动作，不接受伪造的 cache 动作。
         steps = list(steps)
         content = description_flow.build_spec(name, steps)
         assistant.save_requirements(name, content, overwrite=True, auto=True)
@@ -1109,11 +1188,12 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
             tmp_spec, tmp_plan, _created = _ensure_repair_copy(name)
             session.plan_path = tmp_plan
             session.save(update_fields=['plan_path', 'update_time'])
-        if supplement and seq:
-            _apply_supplement(name, seq, supplement, spec_path=tmp_spec)
+        if supplement and seq and not _is_retry_current_page(supplement):
+            _apply_supplement(name, seq, supplement, spec_path=tmp_spec, change=repair_change)
             emit(job_id, {'type': 'supplement', 'seq': seq, 'text': supplement})
 
-
+    if not prechecked and not _session_precheck(job_id, session):
+        return
     update_job(job_id, stage='探索页面')
     emit(job_id, {'type': 'stage', 'text': '开始探索页面，每完成一步会实时显示…'})
     # 带上本次时间戳：与缓存写入共用，页面录入值与缓存值保持一致
@@ -1356,8 +1436,15 @@ def _execute_module_case(case, job_id, headless=True):
         emit(job_id, {'type': 'step', **item})
 
     rep = patrol_core.execute(data, headless=headless, post_check=post, response_watch=watch, on_step=on_step)
+    marker = rep.get('marker') or ''
+    if rep['ok'] and hasattr(mod, 'on_success'):
+        try:
+            mod.on_success(marker, data)
+            emit(job_id, {'type': 'stage', 'text': f'已将达人昵称 {marker} 写入 kol_sys 缓存'})
+        except Exception as e:  # noqa: BLE001 - 缓存写入失败须反馈，避免误认为后续 case 可直接使用
+            return False, f'用例已通过，但写入 kol_sys 缓存失败：{e}', events, marker, rep.get('screenshot') or ''
     message = '通过' if rep['ok'] else (rep.get('error') or '失败')
-    return bool(rep['ok']), message, events, rep.get('marker') or '', rep.get('screenshot') or ''
+    return bool(rep['ok']), message, events, marker, rep.get('screenshot') or ''
 
 
 _ACTION_TEXT = {'click': '点击', 'click_row': '点击行内', 'click_css': '点击', 'type': '录入',

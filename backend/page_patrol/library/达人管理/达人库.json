@@ -15,9 +15,9 @@
       "status": "active",
       "stats": {
         "success": 1,
-        "fail": 6,
+        "fail": 9,
         "consec_locate_fail": 0,
-        "last_used": "2026-12-13 15:44:39"
+        "last_used": "2026-12-18 17:04:16"
       },
       "created": "2026-12-09 11:07:00"
     },

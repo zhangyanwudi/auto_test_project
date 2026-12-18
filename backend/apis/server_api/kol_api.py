@@ -878,7 +878,7 @@ if __name__ == "__main__":
     # user_email='liyajun@hungrystudio.com'     # 队长
     # user_email='zhangchunlan@hungrystudio.com'  # 春兰
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
-    # user_email='xiyang@hungrystudio.com'
+    # user_email='songzhengyang@hungrystudio.com'
     kolsys_api.get_user_token(user_email, is_set_cache=True,
                               domains=[KolEnum.Domain.KOL_TEST])
     # kolsys_api.get_media_video_list_data(material_types=["MATRIX","OFFICIAL"])

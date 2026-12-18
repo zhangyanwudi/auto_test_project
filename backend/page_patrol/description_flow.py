@@ -10,29 +10,34 @@
 写入边界：「提交/保存」步骤默认不执行。回放到写入边界前通过即视为回放成功（返回码 2），
 边界之后的步骤需用户确认写入后再回放。
 """
+import ast
 import json
 import re
 
 from page_patrol import assistant, engine, store
 
-# 拆解规则不写在这里：一律读约定文件（第 5.1、5.2、8 节），改规则只改文档。
+# 拆解规则不写在这里：一律读约定文件（第 2、3、4 节），改规则只改文档。
 # 这里只保留「输出格式」与「读哪份文档」的最小外壳。
 DECOMPOSE_PROMPT = (
     '你是页面巡检助手。用户在和你对话：先把用户这一条描述理解清楚，再用自然语言回复一句，最后给出拆解结果。\n'
     '只输出一个 JSON 对象，不要任何其它文字：\n'
-    '{"reply": "给用户看的自然语言回复", "name": "模块--页面--操作", "steps": ["操作1", "操作2", ...]}\n'
+    '{"reply":"给用户看的自然语言回复","name":"模块--页面--操作","steps":[{"action":"click","target":"按钮文字","navigation":false},{"action":"type","target":"输入框标签","value":"${inputs.字段名}"},{"action":"click_row","target":"行内按钮文字","row":"${inputs.字段名}"}]}\n'
     '- reply：一到三句话，说明你理解到的操作、识别到的页面与关键数据，以及拆成了几步。'
     '用户提问或描述不清时，在 reply 里直接向用户确认。这段文字会原样显示在对话里。\n'
     '- name / steps：拆解结果；用户只是提问、还不需要拆解时，name 给空字符串、steps 给空数组。\n'
+    '- steps 优先使用结构化动作对象，只允许 action/target/value/row/navigation 字段；action 只可为 click、click_row、type、select、upload、pick_date。'
+    '导航点击使用 navigation=true；click_row 必须有 row 与 target；type/select/upload/pick_date 的 value 必须是用户描述、数据约定或运行参数提供的值。\n'
+    '- 新输出不得使用字符串步骤或函数调用伪代码；旧自然语言/简单函数调用只用于服务端兼容历史会话。\n'
+    '- 达人昵称输入字段固定为「达人昵称」，缓存引用写成 ${inputs.达人昵称}；禁止使用 nickname 或 ${inputs.nickname}。\n'
     '\n'
-    '拆解规则、最小步骤要求、等待与校验如何拆分、动作写法、多轮描述如何合并，全部以随消息附带的约定文件为准'
-    '（重点看第 5.1 节最小步骤拆解、第 5.2 节拆解输出约定、第 5.4 节多轮描述合并、第 8 节动作白名单）。\n'
+    '拆解规则、数据来源、缓存昵称读取、动作写法和多轮描述处理，全部以随消息附带的约定文件为准'
+    '（重点看第 2 节数据与缓存、第 3 节需求拆解与多轮对话、第 4 节探索流程）。\n'
     '严格按约定执行，不要自创写法，不要把多个动作合并成一步。'
 )
 
 
 # 修复对话：让 AI 结合对话上下文与当前用例，用自然语言说明它打算怎么修。
-# 规则同样以约定文件为准（第 10.2 节修复、第 5.3 节何时需要确认）。
+# 规则同样以约定文件为准（第 4 节探索与修复、第 6 节写入边界）。
 REPAIR_PROMPT = (
     '你是页面巡检用例的修复助手。用户在和你就某条用例的修复进行对话。\n'
     '只输出一个 JSON 对象，不要任何其它文字：\n'
@@ -43,7 +48,7 @@ REPAIR_PROMPT = (
     '并在 reply 里用一句话把问题问清楚，同时写明你已经识别到的内容。\n'
     '\n'
     '修复规则、临时节点、截断与重新探索的方式全部以随消息附带的约定文件为准'
-    '（重点看第 10.2 节修复流程、第 5.3 节何时需要确认）。'
+    '（重点看第 4 节探索流程和第 6 节写入边界）。'
 )
 
 
@@ -91,14 +96,8 @@ def parse_repair_reply(text):
     return reply, bool(obj.get('confident'))
 
 
-def decompose_messages(context):
-    """拆解请求的消息列表：系统提示 + 约定文件全文 + 对话上下文。
-
-    约定文件每次整份提交，改规则只需改文档，不用改代码。
-    context: 对话上下文。可以是消息列表 [{'role','content'}]，也可以是字符串
-    （单条用户描述，向后兼容）。多轮如何合并由约定文件第 5.4 节约定，
-    代码只按顺序原样转成消息，不加标题、不拼合并指令。
-    """
+def decompose_messages(context, hint_images=None):
+    """拆解请求：系统提示 + 约定全文 + 对话上下文，并把本条用户截图作为多模态内容发送。"""
     if isinstance(context, str):
         context = [{'role': 'user', 'content': context}]
     contract = ''
@@ -114,6 +113,18 @@ def decompose_messages(context):
         content = (m.get('content') if isinstance(m, dict) else m) or ''
         if role in ('user', 'assistant') and content.strip():
             messages.append({'role': role, 'content': content})
+    if hint_images:
+        blocks = engine._hint_image_blocks(hint_images)
+        user_index = next((i for i in range(len(messages) - 1, 0, -1)
+                           if messages[i]['role'] == 'user'), None)
+        image_note = {'type': 'text', 'text': '以下是用户本条描述附带的参考截图，请结合其文字内容理解，不要假设未展示的信息。'}
+        if user_index is None:
+            messages.append({'role': 'user', 'content': [image_note, *blocks]})
+        else:
+            text = messages[user_index]['content']
+            messages[user_index]['content'] = [
+                {'type': 'text', 'text': text}, image_note, *blocks,
+            ]
     return messages
 
 # 缓存句式：「缓存「达人昵称」为「值」」/「缓存「达人昵称」」（值取本流程录入值）
@@ -197,6 +208,132 @@ def apply_cache_steps(caches, steps, on_event=None, ts=None):
 
 
 
+_STRUCTURED_ACTIONS = {'click', 'click_row', 'type', 'select', 'upload', 'pick_date'}
+_INPUT_NICKNAME_ALIAS = re.compile(r'\$\{inputs\.nickname\}')
+
+
+def _normalize_runtime_refs(text):
+    """旧提示里的 nickname 别名统一映射到工作台业务字段名。"""
+    return _INPUT_NICKNAME_ALIAS.sub('${inputs.达人昵称}', text)
+
+
+def _action_object_to_sentence(action, name):
+    """把受限结构化动作对象转换为引擎现有的自然语言步骤。"""
+    if not isinstance(action, dict):
+        raise ValueError('每个结构化步骤必须是 JSON 对象')
+    allowed = {'action', 'target', 'value', 'row', 'navigation'}
+    extra = set(action) - allowed
+    if extra:
+        raise ValueError('结构化步骤含未知字段：' + '、'.join(sorted(extra)))
+    verb = action.get('action')
+    if verb not in _STRUCTURED_ACTIONS:
+        raise ValueError(f'不支持的步骤动作：{verb!r}')
+    fields_by_action = {
+        'click': {'target', 'navigation'},
+        'click_row': {'target', 'row'},
+        'type': {'target', 'value'},
+        'select': {'target', 'value'},
+        'upload': {'target', 'value'},
+        'pick_date': {'target', 'value'},
+    }
+    unexpected = set(action) - fields_by_action[verb] - {'action'}
+    if unexpected:
+        raise ValueError(f'动作 {verb} 不支持字段：' + '、'.join(sorted(unexpected)))
+    def text_field(key, required=True):
+        value = action.get(key)
+        if value is None and not required:
+            return ''
+        if not isinstance(value, str) or not value.strip() or '\n' in value or '「' in value or '」' in value:
+            raise ValueError(f'步骤字段 {key} 必须是非空的单行字符串')
+        return _normalize_runtime_refs(value.strip())
+
+    target = text_field('target')
+    if verb == 'click_row':
+        row = text_field('row')
+        return f'点击「{row}」那一行内的「{target}」'
+    if verb == 'click':
+        navigation = action.get('navigation')
+        if navigation is not None and not isinstance(navigation, bool):
+            raise ValueError('navigation 必须是布尔值')
+        if navigation is None:
+            navigation = target in name.split('--')[:2]
+        return f'点击「{target}」' + ('（导航）' if navigation else '')
+
+    value = text_field('value')
+    if verb == 'pick_date':
+        return f'选择「{target}」的日期为「{value}」'
+    return f'{"录入" if verb == "type" else "选择" if verb == "select" else "上传"}「{target}」为「{value}」'
+
+
+def _legacy_action_calls_to_steps(text, name):
+    """安全兼容旧版模型输出的 click(label=...) 字符串；只解析 AST，不执行表达式。"""
+    if not re.match(r'^\s*(?:click|click_row|type|select|upload|pick_date)\s*\(', text):
+        return None
+    try:
+        tree = ast.parse(text, mode='exec')
+    except SyntaxError as exc:
+        raise ValueError('旧格式动作字符串语法不完整；请使用结构化 steps 对象') from exc
+    if not tree.body:
+        raise ValueError('动作步骤为空')
+    steps = []
+    for statement in tree.body:
+        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call) or \
+                not isinstance(statement.value.func, ast.Name):
+            raise ValueError('旧格式只允许由白名单动作调用组成，不执行代码')
+        call = statement.value
+        verb = call.func.id
+        if verb not in _STRUCTURED_ACTIONS or call.args:
+            raise ValueError(f'旧格式动作不受支持：{verb}')
+        allowed_kwargs = {
+            'click': {'label', 'navigation'},
+            'click_row': {'label', 'row'},
+            'type': {'label', 'value'},
+            'select': {'label', 'value'},
+            'upload': {'label', 'value'},
+            'pick_date': {'label', 'value'},
+        }[verb]
+        values = {}
+        for keyword in call.keywords:
+            if keyword.arg is None or keyword.arg in values:
+                raise ValueError('动作参数不能使用展开语法或重复字段')
+            try:
+                value = ast.literal_eval(keyword.value)
+            except (ValueError, TypeError) as exc:
+                raise ValueError('动作参数必须是字面字符串或布尔值') from exc
+            if not isinstance(value, (str, bool)):
+                raise ValueError('动作参数只支持字符串或布尔值')
+            values[keyword.arg] = value
+        unexpected = set(values) - allowed_kwargs
+        if unexpected:
+            raise ValueError(f'动作 {verb} 不支持参数：' + '、'.join(sorted(unexpected)))
+        mapping = {'label': 'target'}
+        action = {'action': verb}
+        for source, target in mapping.items():
+            if source in values:
+                action[target] = values[source]
+        for key in ('value', 'row', 'navigation'):
+            if key in values:
+                action[key] = values[key]
+        steps.append(_action_object_to_sentence(action, name))
+    return steps
+
+
+def _normalize_decomposed_steps(raw_steps, name):
+    if not isinstance(raw_steps, list):
+        raise ValueError('steps 必须是字符串或动作对象组成的数组')
+    normalized = []
+    for raw_step in raw_steps:
+        if isinstance(raw_step, dict):
+            normalized.append(_action_object_to_sentence(raw_step, name))
+        elif isinstance(raw_step, str) and raw_step.strip():
+            text = _normalize_runtime_refs(raw_step.strip())
+            converted = _legacy_action_calls_to_steps(text, name)
+            normalized.extend(converted if converted is not None else [text])
+        else:
+            raise ValueError('steps 中只能包含非空字符串或结构化动作对象')
+    return normalized
+
+
 def parse_decompose(text, allow_empty=False):
     """解析 AI 返回的 JSON：取第一个 {...} 对象。
 
@@ -212,12 +349,15 @@ def parse_decompose(text, allow_empty=False):
     except ValueError as e:
         raise ValueError(f'AI 返回的 JSON 无法解析：{e}')
     reply = str(obj.get('reply') or '').strip()
-    steps = [s.strip() for s in obj.get('steps') or [] if str(s).strip()]
-    if not steps:
+    raw_steps = obj.get('steps') or []
+    if not raw_steps:
         if allow_empty:
             return '', [], reply
         raise ValueError('AI 未拆出任何操作')
     name = assistant.check_name(obj.get('name') or '')
+    steps = _normalize_decomposed_steps(raw_steps, name)
+    if not steps:
+        raise ValueError('AI 未拆出任何操作')
     # 缓存步骤由 apply_cache_steps 单独处理，不参与页面句式校验
     page_steps = [s for s in steps if not CACHE_SENTENCE.match(s)]
     bad = engine.check_draft_sentences(

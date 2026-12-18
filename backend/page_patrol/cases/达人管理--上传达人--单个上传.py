@@ -85,6 +85,21 @@ def expected(**kwargs):
     return '{{user_name}}'
 
 
+def on_success(marker, data):
+    """保存步骤成功且列表 verify_row 校验通过后，写入达人昵称及类型。"""
+    if not marker:
+        raise ValueError('执行成功但未取得本次达人昵称，不能写入 kol_sys 缓存')
+    from base_utils.persist_base import PersistBase
+    from page_patrol.patrol_core import CACHE_DIR
+
+    op_data = data['pages'][PAGE]['operations'][OPERATION]['data']
+    payload = {'nickname': marker}
+    creator_type = str((op_data.get('其他信息') or {}).get('达人类型') or '').upper()
+    if creator_type:
+        payload['达人类型'] = creator_type
+    PersistBase(CACHE_NAME, persist_dir=CACHE_DIR).put(CACHE_KEY, payload)
+
+
 # ── 可选的业务校验 ────────────────────────────────────────────────────
 # 未捕获到写入接口（探索/验证阶段未执行提交）。需要页面级断言时在此实现，
 # 并在 SAVE_ENABLED=True 后生效：
