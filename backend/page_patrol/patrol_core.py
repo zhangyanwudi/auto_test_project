@@ -148,7 +148,7 @@ def _parse_body(req_text, resp_text):
     return entry
 
 
-def execute(data, upload_path=None, headless=False, post_check=None, response_watch=None):
+def execute(data, upload_path=None, headless=False, post_check=None, response_watch=None, on_step=None):
     """按 JSON 回放。返回 {'ok', 'marker', 'error', 'screenshot'}。
 
     response_watch: {键名: URL 片段}，命中后记录该响应，解析好的 JSON 作为第二个参数传给
@@ -156,7 +156,7 @@ def execute(data, upload_path=None, headless=False, post_check=None, response_wa
     """
     from playwright.sync_api import sync_playwright
     from apps.case_govern.case_runner.explorer import (
-        ExploreError, replay_filters, replay_operation, replay_page,
+        ExploreError, replay_filters, replay_operation, replay_page, reset_step_hook, set_step_hook,
     )
     from apps.case_govern.case_runner.runner import (
         DEFAULT_START_URL, UPLOAD_FILE_PATH, _gen_unique_name, _inject_explore_login, _prepare_upload_file,
@@ -239,7 +239,12 @@ def execute(data, upload_path=None, headless=False, post_check=None, response_wa
 
             if op_name:
                 op = leaf['operations'][op_name]
-                replay_operation(page, op_name, op, marker, inputs, upload_file_path=upload)
+                step_token = set_step_hook(on_step) if on_step else None
+                try:
+                    replay_operation(page, op_name, op, marker, inputs, upload_file_path=upload)
+                finally:
+                    if step_token is not None:
+                        reset_step_hook(step_token)
                 print(f'✅ 操作「{op_name}」执行成功')
             payload = None
             if post_check is not None:

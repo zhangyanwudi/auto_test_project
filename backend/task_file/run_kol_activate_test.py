@@ -101,6 +101,8 @@ def run_kol_activate_test(only_name=None):
     # get_user_token 内部有裸 print 会打印 token 等敏感信息，这里用 redirect_stdout 吞掉。
     with redirect_stdout(io.StringIO()):
         ok, info = api.get_user_token(KOL_USER_EMAIL, is_set_cache=False)
+    logger.info(f"[刷新 token]，接口状态：{ok}--info：{info}")
+
     if not ok:
         message = f"刷新 token 失败：{info}"
         result.add_fail(message)
