@@ -94,10 +94,12 @@
             :disabled="running"
             class="composer-input"
             :placeholder="isRepair
-              ? (running ? '正在修复…' : '描述问题与修复方式，例如：受众截图已有内容时跳过上传，点击新增行按钮')
-              : (failedStep
-                ? '补充第 ' + failedStep.seq + ' 步的说明，可直接粘贴截图一起发送'
-                : '描述页面操作，或回复「确认」放行写入边界')"
+              ? (running ? '正在修复…' : '指出失败字段与控件行为，例如：第 4 步主推国家是下拉框，输入美国后必须点选候选项')
+              : (session && session.status === 'awaiting_confirm'
+                ? '保存/提交尚未执行；回复「确认」后会真实写入并继续验证结果'
+                : failedStep
+                  ? '补充第 ' + failedStep.seq + ' 步的说明，可直接粘贴截图一起发送'
+                  : '描述页面操作；写入边界会先停下，确认后才执行保存/提交')"
             @keydown.enter.exact.prevent="submit"
           />
           <div v-if="hintImages.length" class="attach-list">
@@ -165,16 +167,31 @@
       </div>
 
       <div class="out-item">
-        <div class="out-title">整流程回放验证</div>
+        <div class="out-title">全流程验证</div>
         <div class="out-meta">
-          {{ session && session.verify_ok ? '已通过' : '未通过 · 需全部步骤成功' }}
+          {{ session && session.status === 'awaiting_confirm'
+            ? '边界前步骤通过；保存/提交尚未执行，确认后将执行一次并校验后续结果'
+            : session && session.verify_ok
+              ? '全流程通过（包含保存后的结果校验）'
+              : '未通过 · 需完整执行并校验所有步骤' }}
         </div>
-        <el-button size="small" :disabled="!session || running || !steps.length" @click="doVerify">重新验证</el-button>
+        <el-button
+          v-if="session && session.status === 'awaiting_confirm'"
+          size="small"
+          type="warning"
+          :disabled="running"
+          @click="confirmBoundaryAndContinue"
+        >确认保存/提交并验证</el-button>
+        <el-button
+          size="small"
+          :disabled="!session || running || !steps.length || session.status === 'awaiting_confirm'"
+          @click="doVerify"
+        >重新验证</el-button>
       </div>
 
       <div class="out-item">
         <div class="out-title">生成用例</div>
-        <div class="out-meta">回放全部通过后解锁，生成后进入用例库</div>
+        <div class="out-meta">完整回放（含保存后的结果校验）通过后解锁</div>
         <el-button size="small" type="primary" :disabled="!canGenerate" @click="doGenerate">
           生成用例
         </el-button>
@@ -300,6 +317,16 @@ async function runPrecheck() {
 const steps = computed(() => {
   const bySeq = new Map()
   for (const e of events.value) {
+    if (e.type === 'steps_reset') {
+      bySeq.clear()
+      for (const st of (e.steps || [])) {
+        bySeq.set(st.seq, {
+          seq: st.seq, text: st.text, status: st.status || 'pending',
+          source: st.source, method_id: st.method_id, detail: st.detail,
+        })
+      }
+      continue
+    }
     if (e.type !== 'step') continue
     bySeq.set(e.seq, {
       seq: e.seq, text: e.text, status: e.status,
@@ -429,7 +456,7 @@ const timeline = computed(() => mergePatrolTimeline(
 const okCount = computed(() => steps.value.filter((s) => s.status === 'ok' || s.status === 'boundary').length)
 const failedStep = computed(() => [...steps.value].reverse().find((s) => s.status === 'failed'))
 const isActive = computed(() => running.value || (session.value && session.value.status === 'exploring'))
-const canGenerate = computed(() => !!session.value && session.value.verify_ok && !running.value)
+const canGenerate = computed(() => !!session.value && session.value.status === 'verified' && session.value.verify_ok && !running.value)
 
 const segments = computed(() => {
   const list = steps.value.map((s) => (s.status === 'ok' || s.status === 'boundary' ? 'ok' : s.status === 'failed' ? 'bad' : 'now'))
@@ -439,7 +466,7 @@ const segments = computed(() => {
 
 function statusText(s) {
   return ({
-    draft: '草稿', exploring: '探索中', awaiting_confirm: '待确认',
+    draft: '草稿', exploring: '探索中', awaiting_confirm: '待确认写入边界',
     clarify: '待确认修复位置',
     verified: '已验证', ready: '已生成', failed: '失败',
     ok: '复用', boundary: '待确认', pending: '待执行',
@@ -517,7 +544,7 @@ async function submit() {
     if (!lookup.value || lookup.value.name !== name) await checkName()
     const lk = lookup.value
     if (lk && lk.case) {
-      const res = await createSession({ project: form.value.project, name, case_id: lk.case.id })
+      const res = await createSession({ project: form.value.project, name, case_key: lk.case.case_key || lk.case.id })
       if (res.code !== 0) return ElMessage.error(res.message)
       sessionId.value = res.data.id
       session.value = res.data
@@ -538,9 +565,7 @@ async function submit() {
   // 「确认」有两种含义：放行写入边界；或确认 AI 提出的修复位置（会话处于 clarify）
   const isClarify = session.value && session.value.status === 'clarify'
   if (text === '确认' && !isClarify) {
-    const res = await confirmWrite(sessionId.value, { reply: '确认' })
-    if (res.code !== 0) ElMessage.error(res.message)
-    else ElMessage.success('已放行写入边界')
+    await confirmBoundaryAndContinue()
     return
   }
   // 不清空历史事件：对话与已成功步骤要保留，下面按失败步骤续探
@@ -592,6 +617,15 @@ async function retryFailed() {
   if (res.code !== 0) return ElMessage.error(res.message)
   input.value = ''
   clearHint()
+  startPolling(res.data.job_id)
+}
+
+async function confirmBoundaryAndContinue() {
+  if (!session.value || session.value.status !== 'awaiting_confirm' || running.value) return
+  const res = await confirmWrite(sessionId.value, { reply: '确认' })
+  if (res.code !== 0) return ElMessage.error(res.message)
+  if (!res.data || !res.data.job_id) return ElMessage.error('已确认，但未启动保存后的验证任务')
+  ElMessage.warning('已确认：现在真实执行保存/提交，并继续校验页面结果')
   startPolling(res.data.job_id)
 }
 

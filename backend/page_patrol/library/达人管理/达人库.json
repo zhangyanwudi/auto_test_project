@@ -79,6 +79,63 @@
         "last_used": "2026-12-13 16:08:04"
       },
       "created": "2026-12-13 14:39:09"
+    },
+    {
+      "id": "m_0005",
+      "target": "订单履约",
+      "action": "click",
+      "spec": {
+        "label": "订单履约"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 3,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-20 12:59:53"
+      },
+      "created": "2026-12-20 12:54:47"
+    },
+    {
+      "id": "m_0006",
+      "target": "活动管理",
+      "action": "click",
+      "spec": {
+        "label": "活动管理"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 3,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-20 12:59:54"
+      },
+      "created": "2026-12-20 12:55:15"
+    },
+    {
+      "id": "m_0007",
+      "target": "新建",
+      "action": "click",
+      "spec": {
+        "label": "新建"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 3,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-20 12:59:54"
+      },
+      "created": "2026-12-20 12:55:23"
     }
   ]
 }

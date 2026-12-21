@@ -13,9 +13,10 @@ GOOD = """# 订单管理--合同管理--新建合同
 ## 页面路径
 订单管理--合同管理
 
-## 操作步骤（自然语言）
-1. 点击「新建合同」
-2. 录入「合同名称」为「自动化测试{{ts}}」
+## 数据约定
+| 字段 | 来源 | 值 |
+|---|---|---|
+| 写入边界 | 默认 | 不执行 |
 
 """
 
@@ -44,6 +45,14 @@ class Save(unittest.TestCase):
             with self.assertRaises(ValueError):
                 assistant.save_requirements('订单管理--合同管理--新建合同', '不合法草稿',
                                              overwrite=True, auto=True)
+
+    def test_requirements_rejects_numbered_operation_steps(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(assistant, 'REQUIREMENTS_DIR', d):
+            content = GOOD + '\n## 操作步骤（自然语言）\n1. 点击「新建合同」\n'
+            with self.assertRaisesRegex(ValueError, '不记录操作步骤'):
+                assistant.save_requirements('订单管理--合同管理--新建合同', content,
+                                            user_reply='确认')
+            self.assertEqual(os.listdir(d), [])
 
     def test_save_validates_and_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(assistant, 'REQUIREMENTS_DIR', d):
@@ -88,9 +97,14 @@ class GenerateCase(unittest.TestCase):
             requirements_dir = os.path.join(patrol_dir, 'requirements')
             plans_dir = os.path.join(patrol_dir, 'plans')
             library_dir = os.path.join(patrol_dir, 'library')
+            examples_dir = os.path.join(patrol_dir, 'examples')
             os.makedirs(requirements_dir)
             os.makedirs(plans_dir)
             os.makedirs(library_dir)
+            os.makedirs(examples_dir)
+            shared_example = os.path.join(examples_dir, '模块.example.json')
+            with open(shared_example, 'w', encoding='utf-8') as f:
+                json.dump({'module': '模块', 'pages': {'其他页面': {'operations': {'其他用例': {}}}}}, f)
             spec_path = os.path.join(requirements_dir, f'{name}.md')
             with open(spec_path, 'w', encoding='utf-8') as f:
                 f.write('''# 模块--页面--操作
@@ -102,6 +116,7 @@ class GenerateCase(unittest.TestCase):
 1. 点击「打开」（导航）
 2. 录入「名称」为「自动化{{ts}}」
 3. 点击「保存」
+4. 点击「查询」
 
 ## 数据约定
 | 字段 | 来源 | 值 |
@@ -117,6 +132,8 @@ class GenerateCase(unittest.TestCase):
                  'source': 'manual', 'status': 'active', 'stats': {}},
                 {'id': 'm_0003', 'target': '保存', 'action': 'click', 'spec': {'label': '保存'},
                  'source': 'manual', 'status': 'active', 'stats': {}},
+                {'id': 'm_0004', 'target': '查询', 'action': 'click', 'spec': {'label': '查询'},
+                 'source': 'manual', 'status': 'active', 'stats': {}},
             ]
             store.save_library('模块', '页面', {'module': '模块', 'page': '页面', 'methods': methods},
                                base=library_dir)
@@ -130,6 +147,8 @@ class GenerateCase(unittest.TestCase):
                      'action': 'type', 'method_id': 'm_0002', 'params': {}},
                     {'seq': 3, 'kind': 'op', 'page': '模块--页面', 'target': '保存',
                      'action': 'click', 'method_id': 'm_0003', 'params': {}},
+                    {'seq': 4, 'kind': 'op', 'page': '模块--页面', 'target': '查询',
+                     'action': 'click', 'method_id': 'm_0004', 'params': {}},
                 ],
             }
             store.save_plan(plan_path, plan)
@@ -141,12 +160,17 @@ class GenerateCase(unittest.TestCase):
 
             self.assertTrue(os.path.isfile(paths['case_path']))
             self.assertTrue(os.path.isfile(paths['example_path']))
+            self.assertEqual(os.path.basename(paths['example_path']), f'{name}.example.json')
             report = validate_module.validate_file(paths['example_path'])
             self.assertEqual(report.errors, [])
             with open(paths['example_path'], encoding='utf-8') as f:
                 module_json = json.load(f)
+            self.assertEqual(set(module_json['pages']['页面']['operations']), {'操作'})
+            with open(shared_example, encoding='utf-8') as f:
+                self.assertIn('其他用例', json.dumps(json.load(f), ensure_ascii=False))
             operation = module_json['pages']['页面']['operations']['操作']
-            self.assertEqual(operation['steps'][-1]['label'], '保存')
+            self.assertEqual(operation['steps'][-2]['label'], '保存')
+            self.assertEqual(operation['steps'][-1]['label'], '查询')
             self.assertEqual(operation['data']['名称'], '自动化{{user_name}}')
 
             import importlib.util
@@ -157,7 +181,9 @@ class GenerateCase(unittest.TestCase):
             _plan_lines, errors = validate_case(runnable)
             self.assertEqual(errors, [])
             self.assertEqual(runnable['pages']['页面']['operations']['操作']['kind'], 'read')
-            self.assertNotIn('保存', [s.get('label') for s in runnable['pages']['页面']['operations']['操作']['steps']])
+            safe_steps = runnable['pages']['页面']['operations']['操作']['steps']
+            self.assertNotIn('保存', [s.get('label') for s in safe_steps])
+            self.assertNotIn('查询', [s.get('label') for s in safe_steps])
 
 
 class DecomposeFormat(unittest.TestCase):

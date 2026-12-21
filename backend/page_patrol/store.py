@@ -246,7 +246,7 @@ def save_plan(path, plan):
 
 
 def new_plan(goal):
-    return {'goal': goal, 'built_at': now_str(), 'nodes': [], 'status': 'draft', 'write_confirmed': False}
+    return {'goal': goal, 'built_at': now_str(), 'steps': [], 'nodes': [], 'status': 'draft', 'write_confirmed': False}
 
 
 def check_plan_refs(plan, lib_by_page):

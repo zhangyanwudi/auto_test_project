@@ -23,9 +23,8 @@ from django.utils import timezone
 
 from apps.ai_helper import chat_store
 from apps.ai_helper.gateway import call_agent_gateway
-from apps.patrol import chat_events, precondition
-from apps.patrol.models import (ZPatrolCase, ZPatrolRun, ZPatrolSession,
-                                ZPatrolSuite, ZPatrolSuiteItem)
+from apps.patrol import chat_events, precondition, file_store
+from apps.patrol.models import ZPatrolSession
 from page_patrol import assistant, description_flow, engine, store
 
 _LOCK = threading.Lock()
@@ -208,6 +207,38 @@ def _temp_plan_path(name):
 
 def _temp_spec_path(name):
     return os.path.join(REQUIREMENTS_DIR, f'{name}.repair.md')
+
+
+def session_verification_state(session):
+    """由计划状态校准会话验证态，兼容旧记录中 code=2 曾被错误标为 verified 的情况。"""
+    status = session.status
+    if status == 'awaiting_confirm':
+        return status, False
+    if status not in ('verified', 'ready') or not session.case_name:
+        return status, bool(session.verify_ok and status == 'verified')
+    temp = _temp_plan_path(session.case_name)
+    path = temp if os.path.isfile(temp) else _plan_path(session.case_name)
+    if not os.path.isfile(path):
+        return 'failed', False
+    try:
+        plan_status = store.load_plan(path).get('status')
+    except Exception:  # noqa: BLE001 - plan 文件损坏时不能放行生成
+        return 'failed', False
+    if plan_status == 'awaiting_confirm':
+        return 'awaiting_confirm', False
+    if plan_status != 'ready':
+        return 'failed', False
+    return status, bool(session.verify_ok or status == 'ready')
+
+
+def _reset_plan_write_confirmation(plan_path):
+    """工作台每次新探索/修复都撤销计划文件里的旧写入授权；必须由本轮用户确认。"""
+    if not plan_path or not os.path.isfile(plan_path):
+        return
+    plan = store.load_plan(plan_path)
+    if plan.get('write_confirmed'):
+        plan['write_confirmed'] = False
+        store.save_plan(plan_path, plan)
 
 
 def _ensure_repair_copy(name):
@@ -425,14 +456,17 @@ def start_repair(session_id, case_id, supplement=None, image_paths=None):
     return job_id
 
 
-def _repair_reply(session, job_id, case_name, spec_path, failed_seq, reason='', fallback=''):
+def _repair_reply(session, job_id, case_name, spec_path, failed_seq, reason='', fallback='', plan_path=None):
     """让 AI 结合对话上下文与当前用例，生成一句给用户看的修复说明，写回对话。
 
     对话区显示的就是这句 AI 回复；AI 不可用时退回 fallback（代码兜底文案），
     保证流程不因网关异常中断。
     """
     try:
-        _, steps = engine.parse_spec(spec_path) if spec_path else ([], [])
+        if spec_path and plan_path and os.path.isfile(plan_path):
+            _, steps = engine.parse_plan_steps(spec_path, store.load_plan(plan_path), allow_empty=True)
+        else:
+            _, steps = engine.parse_spec(spec_path, allow_empty=True) if spec_path else ([], [])
     except (OSError, ValueError):
         steps = []
     rows = [{'seq': s.get('seq'), 'text': s.get('text')} for s in steps]
@@ -451,16 +485,17 @@ def _repair_reply(session, job_id, case_name, spec_path, failed_seq, reason='', 
 def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=None):
     image_paths = list(image_paths or [])
     session = ZPatrolSession.objects.get(pk=session_id)
-    case = ZPatrolCase.objects.filter(pk=case_id).first()
+    case = file_store.get_case(file_store.case_key(session.case_name)) if session.case_name else None
     if case is None:
         session.status = 'failed'
-        session.error = '用例不存在'
+        session.error = '用例文件不存在'
         session.save(update_fields=['status', 'error', 'update_time'])
-        update_job(job_id, status='failed', error='用例不存在', stage='失败')
+        update_job(job_id, status='failed', error='用例文件不存在', stage='失败')
         return
 
     # 修复全程走临时副本：正式预期 JSON 不动，用户确认后由「生成用例」替换
     tmp_spec, tmp_plan, created = _ensure_repair_copy(case.name)
+    _reset_plan_write_confirmation(tmp_plan)
     if created:
         emit(job_id, {'type': 'stage', 'text': '已复制正式节点为临时节点，后续修复只改临时节点'})
 
@@ -468,8 +503,9 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
     session.case_name = case.name
     session.plan_path = tmp_plan
     session.status = 'exploring'
+    session.verify_ok = False
     session.error = ''
-    session.save(update_fields=['case_id', 'case_name', 'plan_path', 'status', 'error', 'update_time'])
+    session.save(update_fields=['case_id', 'case_name', 'plan_path', 'status', 'verify_ok', 'error', 'update_time'])
     # 用户这条进对话上下文；对话区显示的就是上下文内容
     if supplement:
         _emit_chat(job_id, session, 'user', supplement,
@@ -490,7 +526,7 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
         retry_seq, _failed_url = _last_failure(case)
         retry_seq = retry_seq or _first_unready_seq(case.name, spec_path=tmp_spec, plan_path=tmp_plan)
         try:
-            _, retry_steps = engine.parse_spec(tmp_spec)
+            _, retry_steps = engine.parse_plan_steps(tmp_spec, store.load_plan(tmp_plan), allow_empty=True)
         except Exception:  # noqa: BLE001
             retry_steps = []
         retry_step = next((step for step in retry_steps if step['seq'] == retry_seq), {})
@@ -498,7 +534,7 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
                   'confident': bool(retry_seq),
                   'question': '无法确定要重新识别的步骤，请指定步骤号。'}
     else:
-        target = resolve_repair_target(case.name, supplement, spec_path=tmp_spec)
+        target = resolve_repair_target(case.name, supplement, spec_path=tmp_spec, plan_path=tmp_plan)
     if not target.get('confident'):
         question = target.get('question') or '请说明要修复第几步，以及改成什么。'
         # 只要定位到了步骤就记下来：用户回「确认」时按该步骤执行。
@@ -507,7 +543,8 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
         # 澄清也走对话：由 AI 结合用例说出它的理解并提问，而不是代码拼一句话
         _repair_reply(session, job_id, case.name, tmp_spec, target.get('seq'),
                       reason=question,
-                      fallback=f'需要确认：{question}确认后我再开始修复，不会先改动临时节点。')
+                      fallback=f'需要确认：{question}确认后我再开始修复，不会先改动临时节点。',
+                      plan_path=tmp_plan)
         session.status = 'clarify'
         session.error = ''
         session.save(update_fields=['status', 'error', 'update_time'])
@@ -537,13 +574,21 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
         hint = f'第 {seq} 步「{target["step_text"]}」，把「{change_pair[0]}」改为「{change_pair[1]}」'
     _repair_reply(session, job_id, case.name, tmp_spec, seq, reason=hint,
                   fallback=(f'第 {seq} 步及之后将在临时节点上重新探索'
-                            if seq > 1 else '从第 1 步开始在临时节点上重新探索'))
+                            if seq > 1 else '从第 1 步开始在临时节点上重新探索'),
+                  plan_path=tmp_plan)
     emit(job_id, {'type': 'locate', 'seq': seq, 'text': f'第 {seq} 步及之后将在临时节点上重新探索'})
     if not _session_precheck(job_id, session, _project_of_case(case)):
         return
     if effective or change_pair:
-        _apply_supplement(case.name, seq, effective, spec_path=tmp_spec, change=change_pair)
-        emit(job_id, {'type': 'supplement', 'seq': seq, 'text': effective})
+        rewritten_steps, _reply = _rewrite_plan_suffix(
+            case.name, tmp_spec, tmp_plan, seq,
+            effective or supplement or f'把「{change_pair[0]}」改为「{change_pair[1]}」',
+            hint_images=image_paths or None)
+        emit(job_id, {'type': 'steps_reset', 'steps': [
+            {'seq': i, 'text': text, 'status': 'pending'}
+            for i, text in enumerate(rewritten_steps, 1)
+        ]})
+        emit(job_id, {'type': 'supplement', 'seq': seq, 'text': effective or supplement})
 
     try:
         plan = store.load_plan(tmp_plan)
@@ -589,13 +634,15 @@ def _repair_session_worker(job_id, session_id, case_id, supplement, image_paths=
         update_job(job_id, status='failed', error=str(e), stage='修复失败')
         return
 
-    # 修复成功只标记「临时节点已通过验证」，等用户点「生成用例」才替换正式节点
-    session.status = 'verified'
-    session.verify_ok = True
+    # 只有 replay code=0 才是完整验证；code=2 仅到达写入边界前，等用户确认后重新回放。
+    verify_status, verify_ok, outcome = _verification_outcome(rep['code'])
+    session.status = verify_status
+    session.verify_ok = verify_ok
     session.error = ''
     session.save(update_fields=['status', 'verify_ok', 'error', 'update_time'])
-    update_job(job_id, status='done', stage='修复完成（临时节点）',
-               result={'repaired': True, 'temp_plan': tmp_plan})
+    update_job(job_id, status='done', stage=outcome,
+               result={'repaired': True, 'temp_plan': tmp_plan,
+                       'replay': rep['code'], 'awaiting_confirm': not verify_ok and rep['code'] == 2})
 
 
 _SHOT_RE = re.compile(r'失败截图[:：]\s*([^）)\s]+\.png)')
@@ -623,6 +670,15 @@ def _keep_error(msg):
     if m and len(msg) > 500:
         return msg[:400] + f'（失败截图：{m.group(1)}）'
     return msg[:500]
+
+
+def _verification_outcome(code):
+    """把 replay 返回码映射为会话状态；code=2 仅代表写入边界前通过，不是完整验证。"""
+    if code == 0:
+        return 'verified', True, '完整流程执行及校验通过'
+    if code == 2:
+        return 'awaiting_confirm', False, '写入边界待确认；保存/提交尚未执行'
+    return 'failed', False, '回放验证失败'
 
 
 def _on_event(job_id):
@@ -655,7 +711,7 @@ def _step_hint(text):
     return int(m.group(1)) if m else None
 
 
-def _locate_by_change(name, supplement, spec_path=None):
+def _locate_by_change(name, supplement, spec_path=None, plan_path=None):
     """补充说明是「『旧』修改为『新』」时，定位到描述里点名的那一步（含旧文字）；找不到返回 None。
 
     用户经常只写「把点击『创建订单』修改为『发起合作』」而不写步号，
@@ -666,7 +722,11 @@ def _locate_by_change(name, supplement, spec_path=None):
         return None
     old = m.group(1)
     try:
-        _, steps = engine.parse_spec(spec_path or _spec_path(name))
+        resolved_spec = spec_path or _spec_path(name)
+        if plan_path and os.path.isfile(plan_path):
+            _, steps = engine.parse_plan_steps(resolved_spec, store.load_plan(plan_path), allow_empty=True)
+        else:
+            _, steps = engine.parse_spec(resolved_spec, allow_empty=True)
     except Exception:  # noqa: BLE001 - 解析失败按未定位处理
         return None
     for s in steps:
@@ -802,7 +862,26 @@ def _check_ai_target(obj, steps):
             'confident': confident, 'question': question}, ''
 
 
-def resolve_repair_target(name, supplement, spec_path=None):
+def _dropdown_repair_target(steps, supplement):
+    """用户明确指出字段有下拉候选时，优先定位该字段并把输入意图改成选择意图。"""
+    if not supplement or not any(word in supplement for word in _DROPDOWN_REPAIR_HINTS):
+        return None
+    hint = _step_hint(supplement)
+    candidates = [s for s in steps if (hint is None or s.get('seq') == hint)
+                  and s.get('target') and s['target'] in supplement]
+    for step in candidates:
+        core, _is_nav, _notes = engine._split_step_annotations(step.get('text') or '')
+        match = re.match(r'^(录入|填写|输入)(?=「)', core)
+        if match:
+            return {'seq': step['seq'], 'step_text': step.get('text'),
+                    'change': [match.group(1), '选择'], 'confident': True}
+        if core.startswith('选择「'):
+            return {'seq': step['seq'], 'step_text': step.get('text'),
+                    'change': None, 'confident': True}
+    return None
+
+
+def resolve_repair_target(name, supplement, spec_path=None, plan_path=None):
     """解析「这条修复描述对应第几步」，供修复前向用户确认。
 
     先用 explore_model 理解描述（附约定文件全文约束），AI 不可用或输出不合规时退回本地规则。
@@ -816,18 +895,78 @@ def resolve_repair_target(name, supplement, spec_path=None):
       question   需要澄清时给用户看的一句话，直接作为助手提问
     """
     try:
-        _, steps = engine.parse_spec(spec_path or _spec_path(name))
+        spec_path = spec_path or _spec_path(name)
+        if plan_path and os.path.isfile(plan_path):
+            _, steps = engine.parse_plan_steps(spec_path, store.load_plan(plan_path), allow_empty=True)
+        else:
+            _, steps = engine.parse_spec(spec_path, allow_empty=True)
     except Exception:  # noqa: BLE001 - 解析失败按未定位处理
         return {'seq': None, 'confident': False,
                 'question': '读取当前用例步骤失败，请确认用例是否完整，或直接把要改的步骤原文发给我。'}
     if not steps:
         return {'seq': None, 'confident': False, 'question': '当前用例还没有可用步骤，无法定位修复位置。'}
 
+    # “输入后弹出下拉、失焦值消失”是可确定的控件语义，不让模型在修复定位上再次猜。
+    dropdown_target = _dropdown_repair_target(steps, supplement)
+    if dropdown_target is not None:
+        return dropdown_target
+
     try:
         return _ai_repair_target(steps, supplement)
     except Exception as e:  # noqa: BLE001 - AI 不可用/不合规时退回本地规则，不阻塞修复
         logger.warning('AI 解析修复描述失败，退回本地规则：%s', e)
         return _local_repair_target(steps, supplement)
+
+
+_DROPDOWN_REPAIR_HINTS = ('下拉', '候选项', '下拉列表', '选项', '点选', '选中')
+
+
+def _repair_dropdown_intent(step_text, supplement):
+    """用户明确指出文本框需点选下拉候选时，把步骤动词确定性改为「选择」。"""
+    if not supplement or not any(word in supplement for word in _DROPDOWN_REPAIR_HINTS):
+        return step_text
+    return re.sub(r'^(?:录入|填写|输入)(?=「)', '选择', step_text, count=1)
+
+
+def _rewrite_plan_suffix(name, spec_path, plan_path, start_seq, instruction, hint_images=None):
+    """按修复说明重建计划中的 start_seq 及后续步骤；requirements 只保留约定。"""
+    if not spec_path or not os.path.isfile(spec_path):
+        raise ValueError('找不到当前需求约定文件，无法重建修复步骤')
+    if not plan_path or not os.path.isfile(plan_path):
+        raise ValueError('找不到当前预期计划，无法重建修复步骤')
+    plan = store.load_plan(plan_path)
+    _page, current = engine.parse_plan_steps(spec_path, plan, allow_empty=True)
+    if start_seq < 1 or start_seq > len(current) + 1:
+        raise ValueError(f'修复起始步骤无效：第 {start_seq} 步，当前共 {len(current)} 步')
+
+    prefix = [step['text'] for step in current if step['seq'] < start_seq]
+    old_suffix = [step['text'] for step in current if step['seq'] >= start_seq]
+    prefix_text = '\n'.join(f'{i}. {text}' for i, text in enumerate(prefix, 1)) or '（无）'
+    old_suffix_text = '\n'.join(f'{i + start_seq}. {text}' for i, text in enumerate(old_suffix)) or '（无）'
+    request = (
+        f'用例：{name}\n'
+        f'以下前缀步骤已经确认，必须原样保留，不要重复输出：\n{prefix_text}\n\n'
+        f'从第 {start_seq} 步开始，用户要求重建后续步骤。\n'
+        f'原后缀仅供理解，可按用户要求合并、拆分或删除：\n{old_suffix_text}\n\n'
+        f'用户新的完整后缀要求：{instruction}\n\n'
+        f'只输出替换后的后缀步骤，不要输出前缀；将每个独立页面动作拆成单独步骤，尤其将日期选择与保存/提交分开。'
+    )
+    _ai_name, suffix, reply = decompose(request, allow_empty=False, hint_images=hint_images)
+    if not suffix:
+        raise ValueError(f'AI 没有拆出修复后的步骤，请补充第 {start_seq} 步之后的完整操作')
+    if set(prefix).intersection(suffix):
+        raise ValueError('AI 将已确认的前置步骤重复放入修复后缀；请重试并只描述要替换的后续步骤')
+
+    steps = prefix + suffix
+    engine.parse_spec(spec_path, allow_empty=True, step_texts=steps)  # 用引擎语法校验重建后的步骤
+    plan['steps'] = steps
+    plan['nodes'] = [node for node in plan.get('nodes') or [] if node.get('seq', 0) < start_seq]
+    plan['status'] = 'draft'
+    plan.pop('pending_boundary', None)
+    plan.pop('broken_seq', None)
+    store.save_plan(plan_path, plan)
+    return steps, reply
+
 
 
 def _apply_supplement(name, seq, supplement, spec_path=None, change=None):
@@ -858,6 +997,8 @@ def _apply_supplement(name, seq, supplement, spec_path=None, change=None):
                 core = core.replace(pair[0], pair[1], 1)
             elif supplement and not _is_retry_current_page(supplement):
                 notes.append(f'（补充：{supplement.strip()}）')
+            if supplement and not _is_retry_current_page(supplement):
+                core = _repair_dropdown_intent(core, supplement)
             nav_suffix = '（导航）' if is_nav else ''
             lines[i] = f'{seq}. {core}{"".join(notes)}{nav_suffix}'
             break
@@ -939,12 +1080,16 @@ def start_explore(session_id, description=None, seq=None, supplement=None, image
     return job_id
 
 
-def _spec_steps(spec_path):
-    """读取并规范化 spec 步骤，剥离重试按钮误写入的纯控制提示。"""
+def _spec_steps(spec_path, plan_path=None):
+    """从计划读取步骤；兼容旧 requirements 内嵌步骤，并剥离重试按钮提示。"""
     if not os.path.isfile(spec_path):
         return []
     try:
-        _page, steps = engine.parse_spec(spec_path)
+        if plan_path and os.path.isfile(plan_path):
+            plan = store.load_plan(plan_path)
+            _page, steps = engine.parse_plan_steps(spec_path, plan, allow_empty=True)
+        else:
+            _page, steps = engine.parse_spec(spec_path, allow_empty=True)
         return [step['text'] for step in steps]
     except (OSError, ValueError):
         logger.warning('解析步骤文件失败：%s', spec_path, exc_info=True)
@@ -980,6 +1125,10 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
     # 工作文件：修复会话用临时副本，其余（未生成用例的探索会话）直接用会话自己的 plan/spec
     work_plan = tmp_plan or session.plan_path
     work_spec = tmp_spec or session.spec_path
+    _reset_plan_write_confirmation(work_plan)
+    pending_target = _load_pending(work_plan) if work_plan else None
+    confirmed_target = pending_target if (pending_target and _is_confirm_reply(supplement or description)) else None
+    repair_effective = supplement or description or ''
     append_mode = bool(session.case_name) and bool(description) and \
         _is_append(session, description, seq, work_plan)
     repair_understanding = False
@@ -998,23 +1147,36 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
         else:
             seq = _step_hint(supplement) or seq
     session.status = 'exploring'
+    session.verify_ok = False
     session.error = ''
-    session.save(update_fields=['status', 'error', 'update_time'])
+    session.save(update_fields=['status', 'verify_ok', 'error', 'update_time'])
     # 用户这条先进对话并立即显示：否则前置条件检查等过程事件会排在用户描述前面，顺序不对
     user_text = supplement or description
     if user_text:
         _emit_chat(job_id, session, 'user', user_text,
                    **({'images': image_paths} if image_paths else {}))
     if repair_understanding:
-        target = resolve_repair_target(session.case_name, supplement, spec_path=tmp_spec)
+        if confirmed_target:
+            # 临时探索会话也复用待确认目标；收到「确认」时按原修复说明继续，不再从空上下文重新定位。
+            target = {**confirmed_target, 'confident': True}
+            repair_effective = confirmed_target.get('supplement') or supplement or description or ''
+        else:
+            target = resolve_repair_target(session.case_name, supplement,
+                                           spec_path=work_spec, plan_path=work_plan)
         if not target.get('confident'):
             question = target.get('question') or '请说明要修复第几步，以及希望如何调整。'
+            if target.get('seq') and work_plan:
+                original = (pending_target or {}).get('supplement')
+                combined = '\n'.join(x for x in (original, supplement, description) if x)
+                _save_pending(work_plan, {**target, 'supplement': combined})
             _emit_chat(job_id, session, 'assistant', question)
             session.status = 'clarify'
             session.error = ''
             session.save(update_fields=['status', 'error', 'update_time'])
             update_job(job_id, status='done', stage='等待用户补充', result={'clarify': question})
             return
+        if work_plan:
+            _clear_pending(work_plan)
         seq = target.get('seq') or seq
         repair_change = target.get('change')
     ts = None
@@ -1025,7 +1187,7 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
     append_old_steps = append_new_steps = None
     if append_mode:
         # 先理解新增描述；有歧义时先澄清，不启动前置检查或浏览器。
-        append_old_steps = _spec_steps(work_spec)
+        append_old_steps = _spec_steps(work_spec, work_plan)
         kept_text = '\n'.join(f'{i}. {t}' for i, t in enumerate(append_old_steps, 1)) or '（无）'
         request = (f'已保留的步骤（已验证，不要重复输出）：\n{kept_text}\n\n'
                    f'本次描述（从第 {len(append_old_steps) + 1} 步起修复或追加）：\n{description}\n\n'
@@ -1055,7 +1217,13 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
                                plan_path=work_plan)
         emit(job_id, {'type': 'stage', 'text': pre['message']})
         if pre['code'] in (0, 2):
-            keep = len(_spec_steps(work_spec))
+            # 追加前缀已回放通过：保留所有旧节点，但将已完成状态降为 draft，
+            # 使 engine.explore 能从新增步骤继续，而不是把 ready 计划当作重跑拒绝。
+            plan = store.load_plan(work_plan)
+            if plan.get('status') == 'ready':
+                plan['status'] = 'draft'
+                store.save_plan(work_plan, plan)
+            keep = len(_spec_steps(work_spec, work_plan))
         else:
             fail = _failed_seq_of(pre)
             if fail is None:
@@ -1072,7 +1240,7 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
             store.save_plan(work_plan, plan)
             keep = fail - 1
             emit(job_id, {'type': 'stage', 'text': f'第 {fail} 步回放不通过，已删除该步及之后的步骤，按新描述修复探索'})
-        old_steps = _spec_steps(work_spec)[:keep]
+        old_steps = _spec_steps(work_spec, work_plan)[:keep]
         new_steps = append_new_steps
         if keep < len(append_old_steps):
             # 旧前缀在真实回放中失败，已理解过的步骤基于旧前缀不再适用，重新按失败点后的前缀理解。
@@ -1093,12 +1261,15 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
         all_steps = old_steps + new_steps
         steps = all_steps
         name = session.case_name
-        # 临时 spec 重写为「原有步骤 + 新增步骤」；正式 spec 不动
-        with open(work_spec, 'w', encoding='utf-8') as f:
-            f.write(description_flow.build_spec(session.case_name, all_steps))
+        # 步骤只写入预期计划，不写入 requirements；正式 requirements 保持为约定文件。
+        plan = store.load_plan(work_plan) if os.path.isfile(work_plan) else store.new_plan(name)
+        plan['steps'] = all_steps
+        plan['status'] = 'draft'
+        store.save_plan(work_plan, plan)
         seq = len(old_steps) + 1
-        for i, st in enumerate(new_steps, seq):
-            emit(job_id, {'type': 'step', 'seq': i, 'text': st, 'status': 'pending'})
+        emit(job_id, {'type': 'steps_reset', 'steps': [
+            {'seq': i, 'text': st, 'status': 'pending'} for i, st in enumerate(all_steps, 1)
+        ]})
         description = None
     if description:
         # 对话上下文 = 页面上的对话内容（用户这条已在上方记入）
@@ -1147,8 +1318,9 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
             # 拆解后按约定 5.3 分流：方法库完全覆盖就直接跑，缺方法才请用户确认
             parsed_steps = _parse_steps_of(name, steps)
             covered, missing = _library_covers(name, parsed_steps)
-            for i, s in enumerate(steps, 1):
-                emit(job_id, {'type': 'step', 'seq': i, 'text': s, 'status': 'pending'})
+            emit(job_id, {'type': 'steps_reset', 'steps': [
+                {'seq': i, 'text': s, 'status': 'pending'} for i, s in enumerate(steps, 1)
+            ]})
             if not covered and not confirmed_decomp:
                 _save_decomp(session_id, name, steps)
                 ask = ('以下步骤还没有可用方法，需要我现场学习：' + '；'.join(missing[:8]) +
@@ -1172,11 +1344,17 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
 
         # 缓存由受控运行逻辑处理；工作台拆解步骤只保存页面动作，不接受伪造的 cache 动作。
         steps = list(steps)
-        content = description_flow.build_spec(name, steps)
+        content = description_flow.build_requirements(name)
         assistant.save_requirements(name, content, overwrite=True, auto=True)
         session.case_name = name
         session.spec_path = _spec_path(name)
         session.plan_path = _plan_path(name)
+        _, parsed_plan_steps = engine.parse_spec_text(description_flow.build_spec(name, steps))
+        plan = store.new_plan(name)
+        plan['spec'] = session.spec_path
+        plan['library'] = {'module': engine.library_key(name)[0], 'page': engine.library_key(name)[1]}
+        plan['steps'] = [step['text'] for step in parsed_plan_steps]
+        store.save_plan(session.plan_path, plan)
         session.name = session.name or description.splitlines()[0][:30]
         session.save(update_fields=['case_name', 'spec_path', 'plan_path', 'name', 'update_time'])
         emit(job_id, {'type': 'parsed', 'name': name, 'steps': steps,
@@ -1188,8 +1366,14 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
             tmp_spec, tmp_plan, _created = _ensure_repair_copy(name)
             session.plan_path = tmp_plan
             session.save(update_fields=['plan_path', 'update_time'])
-        if supplement and seq and not _is_retry_current_page(supplement):
-            _apply_supplement(name, seq, supplement, spec_path=tmp_spec, change=repair_change)
+        repair_instruction = repair_effective if confirmed_target else supplement
+        if repair_instruction and seq and not _is_retry_current_page(supplement):
+            rewritten_steps, _reply = _rewrite_plan_suffix(
+                name, work_spec, work_plan, seq, repair_instruction, hint_images=image_paths or None)
+            emit(job_id, {'type': 'steps_reset', 'steps': [
+                {'seq': i, 'text': text, 'status': 'pending'}
+                for i, text in enumerate(rewritten_steps, 1)
+            ]})
             emit(job_id, {'type': 'supplement', 'seq': seq, 'text': supplement})
 
     if not prechecked and not _session_precheck(job_id, session):
@@ -1210,31 +1394,40 @@ def _explore_worker(job_id, session_id, description, seq, supplement, image_path
         update_job(job_id, status='failed', error=res['message'], stage='探索失败', result=res)
         return
 
-    # 探索到写入边界（code=2）也算「步骤走完」，回放时同样停在边界
+    # code=2 表示已到写入边界：节点尚未完整生成，必须等待用户确认后续接，
+    # 此时不能调用 replay，否则会因 nodes 少于 spec 步骤数而误报“预期 JSON 未完成”。
+    if res['code'] == 2:
+        session.status = 'awaiting_confirm'
+        session.verify_ok = False
+        session.error = ''
+        session.save(update_fields=['status', 'verify_ok', 'error', 'update_time'])
+        update_job(job_id, status='done', stage='等待写入边界确认',
+                   result={'explore': res['code'], 'message': res['message'],
+                           'awaiting_confirm': True})
+        return
+
+    # code=0 才表示探索完整完成；之后再执行整流程回放验证。
     update_job(job_id, stage='整流程回放验证')
     emit(job_id, {'type': 'stage', 'text': '探索完成，开始整流程回放验证…'})
     replay = assistant.replay(name, {}, progress=_on_event(job_id), raw_progress=True)
     emit(job_id, {'type': 'stage', 'text': replay['message']})
 
-    ok = replay['code'] in (0, 2)
-    if not ok:
+    verify_status, verify_ok, outcome = _verification_outcome(replay['code'])
+    if replay['code'] not in (0, 2):
         _emit_shot(job_id, replay['message'], *replay.get('log', []))
-    session.verify_ok = ok
-    if ok:
-        # 修复会话通过：临时节点已验证，正式节点等用户点「生成用例」时替换
-        session.status = 'verified'
-    else:
-        session.status = 'failed'
-        session.error = _keep_error(replay['message'])
+    session.verify_ok = verify_ok
+    session.status = verify_status
+    session.error = '' if replay['code'] in (0, 2) else _keep_error(replay['message'])
     session.save(update_fields=['verify_ok', 'status', 'error', 'update_time'])
 
-    result = {'explore': res['code'], 'replay': replay['code'], 'message': replay['message']}
-    update_job(job_id, status='done' if ok else 'failed', stage='完成' if ok else '回放未通过',
-               result=result, error=None if ok else replay['message'])
+    result = {'explore': res['code'], 'replay': replay['code'], 'message': replay['message'],
+              'awaiting_confirm': replay['code'] == 2}
+    update_job(job_id, status='done' if replay['code'] in (0, 2) else 'failed', stage=outcome,
+               result=result, error=None if replay['code'] in (0, 2) else replay['message'])
 
 
 def verify_session(session_id):
-    """单独触发一次整流程回放。"""
+    """单独触发一次整流程回放；默认重置旧边界确认，写入边界前停下。"""
     session = ZPatrolSession.objects.get(pk=session_id)
     job_id = new_job('verify', session_id=session_id)
     _spawn(_verify_worker, job_id, session)
@@ -1242,17 +1435,16 @@ def verify_session(session_id):
 
 
 def _verify_worker(job_id, session):
-    if not session.case_name and session.case_id:
-        case = ZPatrolCase.objects.filter(pk=session.case_id).first()
-        if case is not None:
-            session.case_name = case.name
-            session.plan_path = case.plan_path or ''
-            session.save(update_fields=['case_name', 'plan_path', 'update_time'])
+    session.verify_ok = False
+    session.status = 'exploring'
+    session.error = ''
+    session.save(update_fields=['verify_ok', 'status', 'error', 'update_time'])
     if not session.case_name:
         msg = '当前会话没有绑定用例，无法回放验证'
         session.status = 'failed'
+        session.verify_ok = False
         session.error = msg
-        session.save(update_fields=['status', 'error', 'update_time'])
+        session.save(update_fields=['status', 'verify_ok', 'error', 'update_time'])
         emit(job_id, {'type': 'stage', 'text': msg})
         update_job(job_id, status='failed', stage='无法验证', error=msg)
         return
@@ -1260,35 +1452,103 @@ def _verify_worker(job_id, session):
     # 修复中的会话验证临时节点；临时节点存在就用它，否则用正式节点
     tmp_plan = _temp_plan_path(session.case_name)
     plan_path = tmp_plan if os.path.isfile(tmp_plan) else _plan_path(session.case_name)
+    _reset_plan_write_confirmation(plan_path)
     if plan_path and os.path.isfile(plan_path):
         plan = store.load_plan(plan_path)
         nodes = len(plan.get('nodes') or [])
         try:
-            _, steps = engine.parse_spec(plan['spec'])
+            _, steps = engine.parse_plan_steps(plan['spec'], plan, allow_empty=True)
         except Exception:  # noqa: BLE001 - 解析失败交给回放报错
             steps = []
         if steps and nodes < len(steps):
             msg = (f'预期 JSON 只有 {nodes}/{len(steps)} 步，需要先完成修复再验证：'
                    '请在下方描述问题与修复方式，提交后由 AI 补齐缺失步骤')
             session.status = 'failed'
+            session.verify_ok = False
             session.error = msg
-            session.save(update_fields=['status', 'error', 'update_time'])
+            session.save(update_fields=['status', 'verify_ok', 'error', 'update_time'])
             emit(job_id, {'type': 'stage', 'text': msg})
             update_job(job_id, status='failed', stage='计划未完成', error=msg)
             return
-    if not precheck(job_id, session.project):
+    if not _session_precheck(job_id, session):
         return
     update_job(job_id, stage='回放验证')
     res = assistant.replay(session.case_name, {}, progress=_on_event(job_id), raw_progress=True,
                            plan_path=plan_path)
-    ok = res['code'] in (0, 2)
-    session.verify_ok = ok
-    session.status = 'verified' if ok else 'failed'
-    session.error = '' if ok else _keep_error(res['message'])
-    session.save(update_fields=['verify_ok', 'status', 'error', 'update_time'])
     emit(job_id, {'type': 'stage', 'text': res['message']})
-    update_job(job_id, status='done' if ok else 'failed', stage='完成' if ok else '回放未通过',
-               result={'replay': res['code']}, error=None if ok else res['message'])
+    verify_status, verify_ok, outcome = _verification_outcome(res['code'])
+    if res['code'] not in (0, 2):
+        _emit_shot(job_id, res['message'], *res.get('log', []))
+    session.verify_ok = verify_ok
+    session.status = verify_status
+    session.error = '' if res['code'] in (0, 2) else _keep_error(res['message'])
+    session.save(update_fields=['verify_ok', 'status', 'error', 'update_time'])
+    update_job(job_id, status='done' if res['code'] in (0, 2) else 'failed', stage=outcome,
+               result={'replay': res['code'], 'awaiting_confirm': res['code'] == 2},
+               error=None if res['code'] in (0, 2) else res['message'])
+
+
+def continue_after_boundary_confirmation(session_id):
+    """用户确认写入边界后，从已通过的前缀继续执行保存及其后的结果校验。"""
+    session = ZPatrolSession.objects.get(pk=session_id)
+    status, _ = session_verification_state(session)
+    if status != 'awaiting_confirm':
+        raise ValueError('当前没有待确认的保存/提交边界')
+    job_id = new_job('verify', session_id=session_id)
+    _spawn(_continue_after_boundary_worker, job_id, session)
+    return job_id
+
+
+def _continue_after_boundary_worker(job_id, session):
+    session.verify_ok = False
+    session.status = 'exploring'
+    session.error = ''
+    session.save(update_fields=['verify_ok', 'status', 'error', 'update_time'])
+    if not session.case_name:
+        msg = '当前会话没有绑定用例，无法继续写入边界'
+        session.status = 'failed'
+        session.error = msg
+        session.save(update_fields=['status', 'error', 'update_time'])
+        update_job(job_id, status='failed', stage='无法执行', error=msg)
+        return
+
+    temp_plan = _temp_plan_path(session.case_name)
+    plan_path = temp_plan if os.path.isfile(temp_plan) else _plan_path(session.case_name)
+    spec_path = (_temp_spec_path(session.case_name)
+                 if os.path.isfile(_temp_spec_path(session.case_name)) else _spec_path(session.case_name))
+    try:
+        plan = store.load_plan(plan_path)
+        if plan.get('status') != 'awaiting_confirm':
+            raise ValueError('计划当前没有待确认的写入边界；请先重新回放定位状态')
+        _reset_plan_write_confirmation(plan_path)
+        if not _session_precheck(job_id, session):
+            return
+        update_job(job_id, stage='执行已确认的写入边界与后续校验')
+        emit(job_id, {'type': 'stage', 'text': '已确认：从通过的步骤继续，执行保存/提交并校验保存后的页面结果…'})
+        # 使用当前请求的一次性确认：engine.explore 会回放已通过前缀，再执行边界及后续校验步骤。
+        # 不再对整份计划做第二次 replay，避免重复点击保存/提交。
+        result = assistant.explore(
+            session.case_name, {}, progress=_on_event(job_id), raw_progress=True,
+            plan_path=plan_path, spec_path=spec_path, confirm_boundary=True)
+        emit(job_id, {'type': 'stage', 'text': result['message']})
+        status, verify_ok, outcome = _verification_outcome(result['code'])
+        if result['code'] not in (0, 2):
+            _emit_shot(job_id, result['message'], *result.get('log', []))
+        session.status = status
+        session.verify_ok = verify_ok
+        session.error = '' if result['code'] in (0, 2) else _keep_error(result['message'])
+        session.save(update_fields=['status', 'verify_ok', 'error', 'update_time'])
+        update_job(job_id, status='done' if result['code'] in (0, 2) else 'failed', stage=outcome,
+                   result={'confirmed_continuation': True, 'explore': result['code'],
+                           'awaiting_confirm': result['code'] == 2},
+                   error=None if result['code'] in (0, 2) else result['message'])
+    except Exception as e:  # noqa: BLE001 - 已执行写入后也必须如实报告校验失败
+        logger.exception('会话 %s 确认写入边界后的续接失败', session.id)
+        session.status = 'failed'
+        session.verify_ok = False
+        session.error = _keep_error(str(e))
+        session.save(update_fields=['status', 'verify_ok', 'error', 'update_time'])
+        update_job(job_id, status='failed', stage='写入后校验失败', error=str(e))
 
 
 # ── 用例 ──────────────────────────────────────────────────────────────
@@ -1309,19 +1569,24 @@ def _backup_plan(name, version):
 def generate_case(session_id, creator=''):
     """回放通过后才允许生成。修复会话在这里用临时节点替换正式节点（用户确认的落点）。"""
     session = ZPatrolSession.objects.get(pk=session_id)
-    if not session.verify_ok:
-        raise ValueError('整流程回放未通过，不能生成用例')
+    effective_status, fully_verified = session_verification_state(session)
+    if not fully_verified or effective_status != 'verified':
+        raise ValueError('整流程回放未通过；若停在写入边界，请先确认并完成保存后的校验')
     name = session.case_name
     module, page, _op = name.split('--')
 
     plan_path = _plan_path(name)
     tmp_plan, tmp_spec = _temp_plan_path(name), _temp_spec_path(name)
     repaired = os.path.isfile(tmp_plan)
-    case = ZPatrolCase.objects.filter(name=name).first()
+    verified_plan_path = tmp_plan if repaired else plan_path
+    if not os.path.isfile(verified_plan_path):
+        raise ValueError('找不到已完整回放的计划，不能生成用例')
+    verified_plan = store.load_plan(verified_plan_path)
+    if verified_plan.get('status') != 'ready':
+        raise ValueError('计划尚未完成完整回放（保存/提交边界未验证），不能生成用例')
     if repaired:
         # 用户确认后：临时节点覆盖正式预期 JSON，临时需求覆盖正式需求文件
-        if case is not None:
-            _backup_plan(name, case.plan_version)
+        _backup_plan(name, 1)
         tmp = store.load_plan(tmp_plan)
         tmp['spec'] = _spec_path(name)
         store.save_plan(plan_path, tmp)
@@ -1334,19 +1599,10 @@ def generate_case(session_id, creator=''):
     plan = store.load_plan(plan_path)
     store.mark_ready(plan)
     store.save_plan(plan_path, plan)
+    # 用例定义只落在 cases/*.py + examples/*.json，不创建数据库用例记录。
+    case = file_store.get_case(file_store.case_key(name))
     if case is None:
-        case = ZPatrolCase(name=name, module=module, page=page, creator=creator,
-                           session_id=session.id, plan_version=1)
-    else:
-        if not repaired:
-            _backup_plan(name, case.plan_version)
-        case.plan_version += 1
-    # 生成的是 cases/*.py + examples/*.json，执行必须走 module 执行器
-    case.runner = 'module'
-    case.plan_path = _plan_path(name)
-    case.step_count = len(plan.get('nodes') or [])
-    case.status = 'active'
-    case.save()
+        raise ValueError('用例脚本生成失败')
 
     # 正式节点已替换，临时节点作废
     _drop_repair_copy(name)
@@ -1357,14 +1613,12 @@ def generate_case(session_id, creator=''):
     return case
 
 
-def run_case(case_id, suite_id=0, headless=True):
-    """执行单条用例，写执行记录并更新用例统计。
-
-    headless=False 时有界面执行，便于人工验收脚本是否符合预期；
-    两种模式都新建无痕 context，不复用登录态之外的任何浏览器数据。
-    """
-    job_id = new_job('run', case_id=case_id)
-    _spawn(_run_case_worker, job_id, case_id, suite_id, headless)
+def run_case(case_key, suite_id='', headless=True):
+    """从 page_patrol/cases 文件加载并执行单条用例，结果写入文件。"""
+    if file_store.get_case(case_key) is None:
+        raise ValueError('用例文件不存在')
+    job_id = new_job('run', case_id=0)
+    _spawn(_run_case_worker, job_id, case_key, suite_id, headless)
     return job_id
 
 
@@ -1476,47 +1730,40 @@ def _execute_case(case, job_id, headless=True):
     return res['code'] in (0, 2), res['message'], events, '', ''
 
 
-def _run_case_worker(job_id, case_id, suite_id, headless=True):
-    case = ZPatrolCase.objects.get(pk=case_id)
+def _run_case_worker(job_id, case_key, suite_id='', headless=True):
+    case = file_store.get_case(case_key)
+    if case is None:
+        update_job(job_id, status='failed', error='用例文件不存在', stage='执行失败')
+        return
     if not precheck(job_id, _project_of_case(case), headless=headless):
         return
     started = time.time()
-
-    ok, message, events, _marker, screenshot = _execute_case(case, job_id, headless)
+    ok, message, events, _marker, screenshot = _execute_module_case(case, job_id, headless)
     duration = int((time.time() - started) * 1000)
-
-    case.last_status = 'passed' if ok else 'failed'
-    case.last_run_at = timezone.now()
-    case.last_duration_ms = duration
-    if not ok:
-        case.status = 'broken'
-    case.save(update_fields=['last_status', 'last_run_at', 'last_duration_ms', 'status', 'update_time'])
-
-    ZPatrolRun.objects.create(
-        case_id=case.id, suite_id=suite_id, plan_version=case.plan_version,
-        status='passed' if ok else 'failed', message=message[:500],
-        duration_ms=duration,
-        detail=json.dumps({'steps': events, 'screenshot': screenshot}, ensure_ascii=False),
-    )
+    status = 'passed' if ok else 'failed'
+    row = {
+        'id': uuid.uuid4().hex, 'case_key': case_key, 'suite_id': suite_id or '',
+        'plan_version': 1, 'status': status, 'message': message[:500],
+        'duration_ms': duration, 'detail': json.dumps(
+            {'steps': events, 'screenshot': screenshot}, ensure_ascii=False),
+        'create_time': store.now_str(),
+    }
+    file_store.append_run(case_key, row)
     emit(job_id, {'type': 'stage', 'text': message})
-    update_job(job_id, status='done' if ok else 'failed',
-               stage='通过' if ok else '失败',
-               result={'status': case.last_status, 'duration_ms': duration},
-               error=None if ok else message)
+    update_job(job_id, status='done' if ok else 'failed', stage='通过' if ok else '失败',
+               result={'status': status, 'duration_ms': duration}, error=None if ok else message)
 
 
-def repair_case(case_id, supplement=None):
-    """原 case 修复：先回放定位失败步，再把该步及之后重新探索。仅适用于 plan 执行器。"""
-    case = ZPatrolCase.objects.get(pk=case_id)
-    if getattr(case, 'runner', 'plan') == 'module':
-        raise ValueError('导入的用例按模块 JSON 执行，不支持 AI 修复；请修改 case 脚本或模块 JSON')
-    job_id = new_job('repair', case_id=case_id)
-    _spawn(_repair_worker, job_id, case_id, supplement)
-    return job_id
+def repair_case(case_key, supplement=None):
+    """文件型用例不再执行数据库 plan 修复，直接编辑关联 JSON 后重新执行。"""
+    if file_store.get_case(case_key) is None:
+        raise ValueError('用例文件不存在')
+    raise ValueError('文件型用例请在用例巡检页面编辑关联的数据 JSON，再重新执行')
 
 
 def _repair_worker(job_id, case_id, supplement):
-    case = ZPatrolCase.objects.get(pk=case_id)
+    raise RuntimeError('旧版数据库用例修复已停用；请编辑文件型用例关联的数据 JSON')
+    case = file_store.get_case(str(case_id))
     if not precheck(job_id, _project_of_case(case)):
         return
     name = case.name
@@ -1563,12 +1810,10 @@ def _repair_worker(job_id, case_id, supplement):
         return
 
     emit(job_id, {'type': 'locate', 'seq': seq, 'text': f'第 {seq} 步失败，从该步重新探索'})
-    if supplement:
-        _apply_supplement(name, seq, supplement)
-        emit(job_id, {'type': 'supplement', 'seq': seq, 'text': supplement})
 
     # 修复会裁掉失败步之后的节点；先备份原 plan，失败时恢复，避免把可用版本改坏
     plan_path = _plan_path(name)
+    spec_path = _spec_path(name)
     backup = plan_path + '.repair_bak'
     if os.path.isfile(plan_path):
         shutil.copyfile(plan_path, backup)
@@ -1578,14 +1823,24 @@ def _repair_worker(job_id, case_id, supplement):
             shutil.move(backup, plan_path)
 
     try:
-        # 丢掉失败步及之后的节点，engine.explore 会从 max(seq)+1 续探
+        if supplement:
+            rewritten_steps, _reply = _rewrite_plan_suffix(
+                name, spec_path, plan_path, seq, supplement)
+            emit(job_id, {'type': 'supplement', 'seq': seq, 'text': supplement})
+        else:
+            # 无新说明的显式重试：只清除失败及之后的执行节点，保留原步骤说明供重试使用。
+            plan = store.load_plan(plan_path)
+            plan['nodes'] = [n for n in plan.get('nodes') or [] if n['seq'] < seq]
+            plan['steps'] = plan.get('steps') or []
+            plan['status'] = 'draft'
+            plan.pop('broken_seq', None)
+            plan.pop('pending_boundary', None)
+            store.save_plan(plan_path, plan)
         plan = store.load_plan(plan_path)
-        plan['nodes'] = [n for n in plan.get('nodes') or [] if n['seq'] < seq]
-        # 截断后必须置为 draft：ready 状态下 engine 会拒绝续接（要求改用 op replay），
-        # 导致根本没进到「回放前缀 → 从失败步修复」的流程
-        plan['status'] = 'draft'
-        plan.pop('broken_seq', None)
-        store.save_plan(plan_path, plan)
+        emit(job_id, {'type': 'steps_reset', 'steps': [
+            {'seq': i, 'text': item.get('text', '') if isinstance(item, dict) else str(item),
+             'status': 'pending'} for i, item in enumerate(plan.get('steps') or [], 1)
+        ]})
 
         update_job(job_id, stage='从失败步续探')
         # 探索期间单步可能调用 AI 数十秒，定时发心跳，避免看起来像卡住
@@ -1597,7 +1852,8 @@ def _repair_worker(job_id, case_id, supplement):
 
         threading.Thread(target=_heartbeat, daemon=True).start()
         try:
-            exp = assistant.explore(name, {}, progress=_on_event(job_id), raw_progress=True)
+            exp = assistant.explore(name, {}, progress=_on_event(job_id), raw_progress=True,
+                                    plan_path=plan_path, spec_path=spec_path)
         finally:
             stop_hb.set()
         emit(job_id, {'type': 'stage', 'text': exp['message']})
@@ -1633,31 +1889,25 @@ def _repair_worker(job_id, case_id, supplement):
 
 
 def _last_failure(case):
-    """最近一次失败执行记录 → (失败步骤序号, 失败页面 URL)。取不到的部分为 None。"""
-    run = (ZPatrolRun.objects.filter(case_id=case.id, status='failed')
-           .order_by('-id').first())
+    """文件型巡检历史中的最近失败记录 → (失败步骤序号, 页面 URL)。"""
+    runs = file_store.get_runs(file_store.case_key(case.name))
+    run = next((item for item in runs if item.get('status') == 'failed'), None)
     if run is None:
         return None, None
-    seq = None
     try:
-        detail = json.loads(run.detail or '[]')
+        detail = json.loads(run.get('detail') or '[]')
     except ValueError:
         detail = []
     steps = detail.get('steps') if isinstance(detail, dict) else detail
-    for item in steps or []:
-        if isinstance(item, dict) and item.get('status') == 'failed' and item.get('seq'):
-            try:
-                seq = int(item['seq'])
-            except (TypeError, ValueError):
-                seq = None
-            break
-    m = re.search(r'当前 URL：([^\s；，）]+)', run.message or '')
-    return seq, (m.group(1) if m else None)
+    seq = next((int(item['seq']) for item in (steps or [])
+                if isinstance(item, dict) and item.get('status') == 'failed' and item.get('seq')), None)
+    match = re.search(r'当前 URL：([^\s；，）]+)', run.get('message') or '')
+    return seq, (match.group(1) if match else None)
 
 
 def _first_unready_seq(name, spec_path=None, plan_path=None):
     plan = store.load_plan(plan_path or _plan_path(name))
-    _, steps = engine.parse_spec(spec_path or _spec_path(name))
+    _, steps = engine.parse_plan_steps(spec_path or _spec_path(name), plan, allow_empty=True)
     done = {n['seq'] for n in plan.get('nodes') or []}
     for i in range(1, len(steps) + 1):
         if i not in done:
@@ -1665,78 +1915,68 @@ def _first_unready_seq(name, spec_path=None, plan_path=None):
     return None
 
 
-def rollback_case(case_id, version):
-    """回滚：把 plan 备份文件恢复为指定版本。版本号继续递增，不倒退。"""
-    case = ZPatrolCase.objects.get(pk=case_id)
-    path = _plan_path(case.name)
-    backup = f'{path}.v{version}'
-    if not os.path.isfile(backup):
-        raise ValueError(f'未找到版本 {version} 的备份')
-    with open(backup, encoding='utf-8') as f:
-        plan = json.load(f)
-    store.save_plan(path, plan)
-    case.plan_version += 1
-    case.step_count = len(plan.get('nodes') or [])
-    case.save(update_fields=['plan_version', 'step_count', 'update_time'])
-    return case
+def rollback_case(case_key, version):
+    raise ValueError('文件型用例没有数据库版本记录，请直接编辑关联的数据 JSON')
 
 
 # ── 测试套 ────────────────────────────────────────────────────────────
 
 def suite_detail(suite_id):
-    suite = ZPatrolSuite.objects.get(pk=suite_id)
-    items = (ZPatrolSuiteItem.objects.filter(suite=suite)
-             .select_related('case').order_by('sort_order', 'id'))
+    suite = file_store.get_suite(suite_id)
+    if suite is None:
+        raise ValueError('测试套不存在')
+    items = []
+    for index, key in enumerate(suite.get('case_keys') or []):
+        case = file_store.get_case(key)
+        if case is not None:
+            items.append({'case_key': key, 'sort_order': index, 'case': case})
     return suite, items
 
 
-def save_suite_items(suite, case_ids):
-    """整体覆盖套内顺序。"""
-    ZPatrolSuiteItem.objects.filter(suite=suite).delete()
-    objs = [
-        ZPatrolSuiteItem(suite=suite, case_id=cid, sort_order=i)
-        for i, cid in enumerate(case_ids)
-    ]
-    ZPatrolSuiteItem.objects.bulk_create(objs)
+def save_suite_items(suite, case_keys):
+    """整体覆盖套内 case_key 顺序并保存至文件。"""
+    valid = []
+    for key in case_keys:
+        if file_store.get_case(str(key)) is None:
+            raise ValueError(f'用例文件不存在：{key}')
+        if str(key) not in valid:
+            valid.append(str(key))
+    suite['case_keys'] = valid
+    file_store.save_suite(suite)
 
 
 def run_suite(suite_id, headless=True):
-    job_id = new_job('suite', case_id=suite_id)
+    if file_store.get_suite(suite_id) is None:
+        raise ValueError('测试套不存在')
+    job_id = new_job('suite')
     _spawn(_run_suite_worker, job_id, suite_id, headless)
     return job_id
 
 
 def _run_suite_worker(job_id, suite_id, headless=True):
     suite, items = suite_detail(suite_id)
-    # 套内 case 同属一个项目时只检查一次；跨项目的套逐个 case 前检查
-    checked = set()
     results = []
     failed = False
     for item in items:
-        if failed and suite.stop_on_fail:
-            results.append({'case_id': item.case_id, 'status': 'skipped'})
+        case = item['case']
+        key = item['case_key']
+        if failed and suite.get('stop_on_fail'):
+            results.append({'case_key': key, 'name': case.name, 'status': 'skipped'})
             continue
-        project = _project_of_case(item.case)
-        if project not in checked:
-            if not precheck(job_id, project, headless=headless):
-                update_job(job_id, status='failed', error='前置条件未就绪，套已中止')
-                return
-            checked.add(project)
-        emit(job_id, {'type': 'suite-case-start', 'case_id': item.case_id,
-                      'name': item.case.name, 'order': item.sort_order + 1})
-        ok, message, _events, _mk, _shot = _execute_case(item.case, job_id, headless)
-        item.case.last_status = 'passed' if ok else 'failed'
-        item.case.last_run_at = timezone.now()
-        if not ok:
-            item.case.status = 'broken'
-        item.case.save(update_fields=['last_status', 'last_run_at', 'status', 'update_time'])
-        ZPatrolRun.objects.create(
-            case_id=item.case_id, suite_id=suite.id, plan_version=item.case.plan_version,
-            status='passed' if ok else 'failed', message=message[:500],
-            detail='[]')
-        results.append({'case_id': item.case_id, 'name': item.case.name,
-                        'status': 'passed' if ok else 'failed', 'message': message})
-        if not ok:
-            failed = True
+        emit(job_id, {'type': 'suite-case-start', 'case_key': key,
+                      'name': case.name, 'order': item['sort_order'] + 1})
+        started = time.time()
+        ok, message, events, _marker, screenshot = _execute_module_case(case, job_id, headless)
+        duration = int((time.time() - started) * 1000)
+        status = 'passed' if ok else 'failed'
+        file_store.append_run(key, {
+            'id': uuid.uuid4().hex, 'case_key': key, 'suite_id': suite_id,
+            'plan_version': 1, 'status': status, 'message': message[:500],
+            'duration_ms': duration,
+            'detail': json.dumps({'steps': events, 'screenshot': screenshot}, ensure_ascii=False),
+            'create_time': store.now_str(),
+        })
+        results.append({'case_key': key, 'name': case.name, 'status': status, 'message': message})
+        failed = failed or not ok
     emit(job_id, {'type': 'suite-done', 'results': results})
     update_job(job_id, status='done', stage='完成', result={'results': results})

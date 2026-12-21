@@ -38,6 +38,7 @@
         :data="filteredCases"
         border
         stripe
+        :fit="false"
         style="width: 100%"
         @row-click="openDetail"
       >
@@ -45,7 +46,7 @@
           <el-empty description="无用例，先在探索工作台生成" :image-size="56" />
         </template>
         <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column prop="name" label="用例名称" min-width="260" show-overflow-tooltip />
+        <el-table-column prop="name" label="用例名称" width="520" show-overflow-tooltip />
         <el-table-column label="类型" width="80">
           <template #default="{ row }">
             <el-tag size="small" :type="row.type === 'temp' ? 'info' : 'success'" effect="plain">
@@ -72,12 +73,13 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="操作" width="270" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click.stop="openDetail(row)">详情</el-button>
+            <el-button type="info" size="small" @click.stop="openDetail(row)">详情</el-button>
+            <el-button v-if="row.editable" type="primary" size="small" @click.stop="onEditExpectedJson(row)">编辑数据</el-button>
             <el-button
               v-if="row.last_status === 'failed' && row.runner !== 'module'"
-              link type="warning" @click.stop="onRepair(row)"
+              type="warning" size="small" @click.stop="onRepair(row)"
             >修复</el-button>
             <el-button type="success" size="small" @click.stop="onRun(row)">执行</el-button>
           </template>
@@ -136,6 +138,22 @@
         </div>
       </aside>
     </div>
+
+    <!-- 直接编辑 case 脚本关联的示例数据 JSON -->
+    <el-dialog v-model="jsonEditorVisible" :title="`编辑用例数据：${jsonEditorTitle}`" width="760px" destroy-on-close>
+      <el-input
+        v-model="jsonEditorText"
+        type="textarea"
+        :rows="22"
+        spellcheck="false"
+        class="json-editor"
+        placeholder="请输入合法 JSON"
+      />
+      <template #footer>
+        <el-button @click="jsonEditorVisible = false">取消</el-button>
+        <el-button type="primary" :loading="jsonSaving" @click="onSaveExpectedJson">保存</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 任务进度 -->
     <el-dialog v-model="jobVisible" :title="jobTitle" width="520px" @closed="stopPolling">
@@ -226,7 +244,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { requestWithToken } from '../../common/request.js'
 import {
-  fetchCases, runCase, fetchCaseRuns, createSession,
+  fetchCases, fetchCaseExpectedJson, saveCaseExpectedJson, runCase, fetchCaseRuns, createSession,
   fetchSuites, createSuite, fetchSuite, updateSuite, runSuite, fetchJob,
 } from '../../api/patrol/index.js'
 
@@ -236,6 +254,11 @@ const suites = ref([])
 const keyword = ref('')
 const moduleFilter = ref('')
 const repairNote = ref('')
+const jsonEditorVisible = ref(false)
+const jsonEditorText = ref('')
+const jsonEditorCase = ref(null)
+const jsonEditorTitle = ref('')
+const jsonSaving = ref(false)
 const activeSuite = ref(null)
 // 执行方式：headless 无界面（默认）/ headed 有界面，便于人工验收脚本
 const runMode = ref('headless')
@@ -302,6 +325,28 @@ async function loadCases() {
 async function loadSuites() {
   const res = await fetchSuites()
   if (res.code === 0) suites.value = res.data || []
+}
+
+async function onEditExpectedJson(c) {
+  const res = await fetchCaseExpectedJson(c.id)
+  if (res.code !== 0) return ElMessage.error(res.message || '读取预期 JSON 失败')
+  jsonEditorCase.value = c
+  jsonEditorTitle.value = `${c.name}（${res.data.file_name}）`
+  jsonEditorText.value = JSON.stringify(res.data.content, null, 2)
+  jsonEditorVisible.value = true
+}
+
+async function onSaveExpectedJson() {
+  if (!jsonEditorCase.value) return
+  jsonSaving.value = true
+  try {
+    const res = await saveCaseExpectedJson(jsonEditorCase.value.id, jsonEditorText.value)
+    if (res.code !== 0) return ElMessage.error(res.message || '保存失败')
+    ElMessage.success('预期 JSON 已保存，后续执行将使用新内容')
+    jsonEditorVisible.value = false
+  } finally {
+    jsonSaving.value = false
+  }
 }
 
 async function onRun(c) {
@@ -486,6 +531,7 @@ onUnmounted(stopPolling)
 /* ── 用例表格 ── */
 .case-body { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 10px; overflow-y: auto; }
 .warn-tip { font-size: 12px; color: #b88230; background: #fdf6ec; padding: 3px 10px; border-radius: 4px; }
+.json-editor :deep(textarea) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; }
 .patrol-page :deep(.el-table__row) { cursor: pointer; }
 
 /* ── 详情抽屉 ── */

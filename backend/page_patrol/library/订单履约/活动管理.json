@@ -1,0 +1,63 @@
+{
+  "page": "活动管理",
+  "module": "订单履约",
+  "methods": [
+    {
+      "id": "m_0001",
+      "target": "订单履约",
+      "action": "click",
+      "spec": {
+        "label": "订单履约"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 8,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-20 14:40:32"
+      },
+      "created": "2026-12-20 13:23:59"
+    },
+    {
+      "id": "m_0002",
+      "target": "活动管理",
+      "action": "click",
+      "spec": {
+        "label": "活动管理"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 8,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-20 14:40:32"
+      },
+      "created": "2026-12-20 13:25:01"
+    },
+    {
+      "id": "m_0003",
+      "target": "新建",
+      "action": "click",
+      "spec": {
+        "label": "新建"
+      },
+      "anchor": {},
+      "verify": {},
+      "source": "ai_explore",
+      "status": "active",
+      "stats": {
+        "success": 8,
+        "fail": 0,
+        "consec_locate_fail": 0,
+        "last_used": "2026-12-20 14:40:33"
+      },
+      "created": "2026-12-20 13:25:10"
+    }
+  ]
+}

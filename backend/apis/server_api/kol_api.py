@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import json
+import time
 from urllib.parse import urlparse
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
@@ -117,10 +118,30 @@ class KolsysApi(KolEnum):
         url = self.mi_url + "/api/iam/users/token"
         params = {"email": user_email}
         # logger.info(f"获取用户 token，email=【{user_email}】")
-        status, resp = my_get(url, headers=self.headers, params=params)
+        # 仅对网络异常及 HTTP 5xx 做有限重试；401/403 等客户端错误不重试。
+        max_attempts = 3
+        retry_delay = 1
+        for attempt in range(1, max_attempts + 1):
+            response = my_get(url, headers=self.headers, params=params)
+            if response.status:
+                status, resp = True, response.data
+                break
+
+            error = response.reason or "未知请求错误"
+            is_server_error = "状态码为:【5" in error
+            is_network_error = any(
+                marker in error.lower()
+                for marker in ("请求异常", "connection", "timeout", "timed out", "temporary failure")
+            )
+            if attempt >= max_attempts or not (is_server_error or is_network_error):
+                return False, error
+
+            logger.warning(
+                f"获取用户 token 失败，第 {attempt}/{max_attempts} 次尝试：{error}；"
+                f"{retry_delay} 秒后重试"
+            )
+            time.sleep(retry_delay)
         # logger.info(resp)
-        if not status:
-            return status, resp
         #
         code_status = resp.get("status").get("code")
         if code_status != 0:
@@ -864,6 +885,17 @@ class KolsysApi(KolEnum):
         logger.debug(json.dumps(items, indent=4))
         return status, items
 
+    def get_cooperation_activity_options(self,count:int=10):
+        """
+        获取达人合作-活动信息
+        """
+        url=self.kol_url + "/kol/api/cooperations/activity-options"
+        status, resp = my_get(url, headers=self.headers)
+        if not status:
+            return status, resp
+        items = resp.get("data", {}).get("items", [])
+        # logger.debug(json.dumps(items, indent=4))
+        return status, items
 
 if __name__ == "__main__":
     kolsys_api = KolsysApi(is_debug=True)
@@ -881,7 +913,7 @@ if __name__ == "__main__":
     # user_email='songzhengyang@hungrystudio.com'
     kolsys_api.get_user_token(user_email, is_set_cache=True,
                               domains=[KolEnum.Domain.KOL_TEST])
-    # kolsys_api.get_media_video_list_data(material_types=["MATRIX","OFFICIAL"])
+    kolsys_api.get_cooperation_activity_options()
 
     # status,resp=kolsys_api.query_order_reviews_list_data_by_me()
     # from task_file.run_kol_activate_pro import _check_list_has_data

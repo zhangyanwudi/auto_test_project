@@ -39,8 +39,7 @@ class RepairPreconditionOrder(unittest.TestCase):
     def _common_patches(self, session, case):
         return [
             mock.patch.object(services.ZPatrolSession.objects, 'get', return_value=session),
-            mock.patch.object(services.ZPatrolCase.objects, 'filter',
-                              return_value=SimpleNamespace(first=lambda: case)),
+            mock.patch.object(services.file_store, 'get_case', return_value=case),
             mock.patch.object(services, '_ensure_repair_copy',
                               return_value=('/tmp/repair.md', '/tmp/repair.json', False)),
             mock.patch.object(services, '_load_pending', return_value=None),
@@ -140,6 +139,86 @@ class RepairPreconditionOrder(unittest.TestCase):
             apply_mock = entered[2]
             services._explore_worker('job', session.id, None, 1, '按当前页面重新识别')
         apply_mock.assert_not_called()
+
+    def test_workbench_resets_stale_write_confirmation(self):
+        import json
+        with tempfile.NamedTemporaryFile('w', suffix='.json', encoding='utf-8', delete=False) as f:
+            json.dump({'goal': 'x', 'built_at': '', 'nodes': [], 'status': 'awaiting_confirm',
+                       'write_confirmed': True}, f)
+            path = f.name
+        try:
+            services._reset_plan_write_confirmation(path)
+            with open(path, encoding='utf-8') as f:
+                self.assertFalse(json.load(f)['write_confirmed'])
+        finally:
+            os.unlink(path)
+
+    def test_boundary_result_is_pending_not_full_verification(self):
+        self.assertEqual(services._verification_outcome(0)[0:2], ('verified', True))
+        self.assertEqual(services._verification_outcome(2)[0:2], ('awaiting_confirm', False))
+        self.assertEqual(services._verification_outcome(1)[0:2], ('failed', False))
+
+    def test_generate_rejects_plan_stopped_at_write_boundary(self):
+        session = SimpleNamespace(
+            id=99, case_name='订单履约--活动管理--新建活动', status='verified', verify_ok=True,
+        )
+        fd, plan_path = tempfile.mkstemp(suffix='.json')
+        os.close(fd)
+        try:
+            with mock.patch.object(services.ZPatrolSession.objects, 'get', return_value=session), \
+                 mock.patch.object(services, '_temp_plan_path', return_value=plan_path), \
+                 mock.patch.object(services.store, 'load_plan', return_value={'status': 'awaiting_confirm'}):
+                with self.assertRaisesRegex(ValueError, '整流程回放未通过'):
+                    services.generate_case(session.id)
+        finally:
+            os.unlink(plan_path)
+
+    def test_dropdown_repair_target_is_deterministic_for_named_fields(self):
+        from unittest import mock
+        with tempfile.NamedTemporaryFile('w', suffix='.md', encoding='utf-8', delete=False) as f:
+            f.write('''# 订单履约--活动管理--新建活动
+
+## 页面路径
+订单履约--活动管理
+
+## 操作步骤
+1. 录入「主推国家」为「美国」
+2. 录入「产品」为「Block Blast Lite」
+''')
+            path = f.name
+        try:
+            note = '主推国家和产品输入后都显示下拉列表，失焦后值消失，需要点选候选项'
+            with mock.patch.object(services, '_ai_repair_target') as ai:
+                target = services.resolve_repair_target('订单履约--活动管理--新建活动', note, spec_path=path)
+            ai.assert_not_called()
+            self.assertEqual(target['seq'], 1)
+            self.assertEqual(target['change'], ['录入', '选择'])
+            self.assertTrue(target['confident'])
+        finally:
+            os.unlink(path)
+
+    def test_dropdown_feedback_rewrites_type_intent_to_select(self):
+        from page_patrol import engine
+        with tempfile.NamedTemporaryFile('w', suffix='.md', encoding='utf-8', delete=False) as f:
+            f.write('''# 订单履约--活动管理--新建活动
+
+## 页面路径
+订单履约--活动管理
+
+## 操作步骤
+1. 录入「主推国家」为「美国」
+''')
+            path = f.name
+        try:
+            services._apply_supplement(
+                '订单履约--活动管理--新建活动', 1,
+                '主推国家输入后要从下拉列表点选「美国」', spec_path=path)
+            _, steps = engine.parse_spec(path)
+            self.assertTrue(steps[0]['text'].startswith('选择「主推国家」'))
+            self.assertEqual(steps[0]['action'], 'select')
+            self.assertTrue(steps[0]['intent'])
+        finally:
+            os.unlink(path)
 
     def test_retry_annotations_preserve_nav_kind(self):
         with tempfile.NamedTemporaryFile('w', suffix='.md', encoding='utf-8', delete=False) as f:

@@ -612,12 +612,19 @@ def _click_by_label(page, label):
     都没有则退回模糊匹配。找不到抛 ExploreError。"""
     _pick = _pick_visible
 
-    target = _pick(page.get_by_text(label, exact=True))
-    if target is None:
-        target = _pick(page.get_by_text(label, exact=False))
-    if target is None:
-        # 下拉框的占位文字（如「请选择平台」）常不是普通文字节点，取可见的选择框
-        target = _pick(page.locator('.arco-select-view').filter(has_text=label))
+    # 页面初次加载和菜单切换后，文字节点可能在路由/异步渲染完成前短暂不可见。
+    # 自己轮询可见元素（而非仅依赖 locator.count()），避免在截图看来文字已经出现时仍抢先报错。
+    target = None
+    for _ in range(32):  # 最多等待 8 秒
+        target = _pick(page.get_by_text(label, exact=True))
+        if target is None:
+            target = _pick(page.get_by_text(label, exact=False))
+        if target is None:
+            # 下拉框的占位文字（如「请选择平台」）常不是普通文字节点，取可见的选择框
+            target = _pick(page.locator('.arco-select-view').filter(has_text=label))
+        if target is not None:
+            break
+        page.wait_for_timeout(250)
     if target is None:
         raise ExploreError(f'页面上找不到可见文字「{label}」')
     target.click(timeout=10000)
@@ -643,6 +650,11 @@ def _fill_by_label(page, label, text, nth=None):
     if loc.count() == 0:
         raise ExploreError(f'页面上找不到字段「{label}」')
     target = loc.nth(int(nth)) if nth is not None else loc.first
+    # Arco 下拉框的 input 允许键入搜索词，但输入后必须再选择候选项；将它当普通文本填入会在失焦时丢失。
+    # 明确报错，避免把“文字暂时出现在输入框”误记成成功步骤，促使工作台改用 select 动作。
+    cls = target.get_attribute('class') or ''
+    if 'arco-select-view-input' in cls:
+        raise ExploreError(f'字段「{label}」是下拉选择控件，不能用 type 完成；请使用 select 并点选候选项「{text}」')
     target.fill(str(text), timeout=10000)
 
 

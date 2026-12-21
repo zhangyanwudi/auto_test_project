@@ -1,0 +1,95 @@
+{
+  "goal": "订单履约--活动管理--新建活动",
+  "built_at": "2026-12-20 14:40:48",
+  "steps": [
+    "点击「订单履约」（导航）",
+    "点击「活动管理」（导航）",
+    "点击「新建」",
+    "录入「活动名称」为「202612-美国-Block Blast Lite」",
+    "选择「主推国家」为「美国」",
+    "选择「产品」为「Block Blast Lite」",
+    "选择「自动履约时间」的日期为「2026-12-01」",
+    "选择「结束日期」的日期为「2026-12-02」",
+    "点击「保存」"
+  ],
+  "nodes": [
+    {
+      "seq": 1,
+      "kind": "nav",
+      "page": "订单履约--活动管理",
+      "target": "订单履约",
+      "action": "click",
+      "method_id": "m_0001",
+      "params": {},
+      "scope": "page",
+      "waited_ms": 3
+    },
+    {
+      "seq": 2,
+      "kind": "nav",
+      "page": "订单履约--活动管理",
+      "target": "活动管理",
+      "action": "click",
+      "method_id": "m_0002",
+      "params": {},
+      "scope": "page",
+      "waited_ms": 2
+    },
+    {
+      "seq": 3,
+      "kind": "op",
+      "page": "订单履约--活动管理",
+      "target": "新建",
+      "action": "click",
+      "method_id": "m_0003",
+      "params": {},
+      "scope": "page",
+      "waited_ms": 2
+    },
+    {
+      "seq": 4,
+      "kind": "op",
+      "page": "订单履约--活动管理",
+      "target": "活动名称",
+      "action": "type",
+      "method_id": "m_0001",
+      "params": {},
+      "scope": "scene",
+      "scene_id": "新建活动",
+      "waited_ms": 3
+    },
+    {
+      "seq": 5,
+      "kind": "op",
+      "page": "订单履约--活动管理",
+      "target": "主推国家",
+      "action": "select",
+      "method_id": "m_0002",
+      "params": {},
+      "scope": "scene",
+      "scene_id": "新建活动",
+      "waited_ms": 8
+    },
+    {
+      "seq": 6,
+      "kind": "op",
+      "page": "订单履约--活动管理",
+      "target": "产品",
+      "action": "select",
+      "method_id": "m_0003",
+      "params": {},
+      "scope": "scene",
+      "scene_id": "新建活动",
+      "waited_ms": 6
+    }
+  ],
+  "status": "broken",
+  "write_confirmed": false,
+  "spec": "/Users/admin/Desktop/ZnYan/auto_test_project/backend/page_patrol/requirements/订单履约--活动管理--新建活动.md",
+  "library": {
+    "module": "订单履约",
+    "page": "活动管理"
+  },
+  "failed_candidates": {},
+  "broken_seq": 7
+}

@@ -102,8 +102,11 @@ def run_kol_activate_test(only_name=None):
     with redirect_stdout(io.StringIO()):
         ok, info = api.get_user_token(KOL_USER_EMAIL, is_set_cache=False)
     if not ok:
-        result.add_fail(f"刷新 token 失败（将以默认 token 继续）：{info}")
-        print(f"[巡检] 刷新 token 失败（将以默认 token 继续）：{info}")
+        message = f"刷新 token 失败：{info}"
+        result.add_fail(message)
+        print(f"[巡检] {message}，停止执行后续接口请求")
+        result.emit(False, "刷新 token 失败")
+        return
     else:
         result.add_success("刷新 token 成功")
         print("[巡检] 刷新 token 成功")

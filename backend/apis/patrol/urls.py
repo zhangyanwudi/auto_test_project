@@ -21,14 +21,13 @@ urlpatterns = [
     # 用例库
     path('cases/', views.cases),
     path('cases/search/', views.case_name_search),
-    path('cases/<int:pk>/run/', views.case_run),
-    path('cases/<int:pk>/repair/', views.case_repair),
-    path('cases/<int:pk>/rollback/<int:version>/', views.case_rollback),
-    path('cases/<int:pk>/runs/', views.case_runs),
+    path('cases/<str:case_key>/run/', views.case_run),
+    path('cases/<str:case_key>/expected-json/', views.case_expected_json),
+    path('cases/<str:case_key>/runs/', views.case_runs),
     path('cache/', views.cache_detail),
     path('screenshot/', views.screenshot),
     # 测试套
     path('suites/', views.suites),
-    path('suites/<int:pk>/', views.suite_detail),
-    path('suites/<int:pk>/run/', views.suite_run),
+    path('suites/<str:pk>/', views.suite_detail),
+    path('suites/<str:pk>/run/', views.suite_run),
 ]

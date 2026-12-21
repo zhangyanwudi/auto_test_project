@@ -3,7 +3,7 @@
 @基建平台巡检 <描述> 的一体化流水线（描述驱动）：
 
   1. 描述交给 AI，只要求它拆出「名称 + 有序操作列表」（JSON），不要求草稿格式、不提问；
-  2. 代码把操作列表落成引擎可执行的步骤文件（page_patrol/requirements，内部产物，不是 AI 草稿）；
+  2. 代码把操作步骤与执行节点保存到预期计划；requirements 只保存页面路径、数据和写入边界约定；
   3. engine.explore：每一步先从方法库找方法，找不到才调 AI 在页面上探索，新动作补入方法库，生成预期 JSON；
   4. engine.replay 回放刚生成的预期 JSON，回放成功才算完成，并生成巡检脚本。
 
@@ -376,12 +376,20 @@ def parse_decompose(text, allow_empty=False):
 
 
 def build_spec(name, steps):
-    """把操作列表拼成引擎需要的步骤文件内容（内部格式，无需 AI 排版）。"""
+    """兼容旧格式：生成包含操作步骤的 requirements 文本，仅供旧计划迁移与测试使用。"""
     module, page, _ = name.split('--')
     body = '\n'.join(f'{i}. {s}' for i, s in enumerate(steps, 1))
     return (f'# {name}\n\n## 页面路径\n{module}--{page}\n\n'
             f'## 操作步骤（自然语言）\n{body}\n\n## 数据约定\n| 字段 | 来源 | 值 |\n|---|---|---|\n'
             f'| 写入边界 | 默认 | 不执行 |\n')
+
+
+def build_requirements(name):
+    """生成仅含页面路径与数据/写入边界约定的 requirements，不写操作步骤。"""
+    module, page, _ = name.split('--')
+    return (f'# {name}\n\n## 页面路径\n{module}--{page}\n\n'
+            '## 数据约定\n| 字段 | 来源 | 值 |\n|---|---|---|\n'
+            '| 写入边界 | 默认 | 不执行 |\n')
 
 
 def run(description, call_ai, progress=None, gen_case=True):
@@ -394,7 +402,15 @@ def run(description, call_ai, progress=None, gen_case=True):
     say('🧠 正在拆解操作…')
     name, steps, _reply = parse_decompose(call_ai(decompose_messages(description)))
     say(f'🧭 已拆出 {len(steps)} 个操作：{name}，开始探索页面…')
-    assistant.save_requirements(name, build_spec(name, steps), overwrite=True, auto=True)
+    saved = assistant.save_requirements(name, build_requirements(name), overwrite=True, auto=True)
+    _spec_path, plan_path = assistant._paths(name)
+    _, parsed_steps = engine.parse_spec_text(build_spec(name, steps))
+    plan = store.new_plan(name)
+    plan['spec'] = saved['path']
+    module, page = engine.library_key(name)
+    plan['library'] = {'module': module, 'page': page}
+    plan['steps'] = [step['text'] for step in parsed_steps]
+    store.save_plan(plan_path, plan)
 
     explore_res = assistant.explore(name, {}, progress=progress)
     out = {'name': name, 'explore': explore_res, 'replay': None, 'case': None, 'case_error': None}

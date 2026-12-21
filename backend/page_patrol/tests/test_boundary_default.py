@@ -370,16 +370,42 @@ class IntentAndControl(unittest.TestCase):
         self.assertEqual(engine.CONTROL_TO_ACTION['select'], 'select')
         self.assertEqual(engine.CONTROL_TO_ACTION['input'], 'type')
 
-    def test_intent_flag_on_entry_and_select_only(self):
+    def test_intent_flag_for_all_entry_and_select_verbs(self):
         import tempfile, os
         from page_patrol import engine
-        text = '## 操作步骤（自然语言）\n1. 录入「活动名称」为「x」\n2. 点击「查询」\n3. 选择「平台」为「y」\n'
+        text = ('## 操作步骤（自然语言）\n'
+                '1. 录入「活动名称」为「x」\n'
+                '2. 点击「查询」\n'
+                '3. 选择「平台」为「y」\n'
+                '4. 填写「主推国家」为「美国」\n'
+                '5. 输入「产品」为「Block Blast Lite」\n')
         f = tempfile.NamedTemporaryFile('w', suffix='.md', delete=False, encoding='utf-8'); f.write(text); f.close()
         try:
             _, s = engine.parse_spec(f.name)
         finally:
             os.unlink(f.name)
-        self.assertEqual([x['intent'] for x in s], [True, False, True])
+        self.assertEqual([x['intent'] for x in s], [True, False, True, True, True])
+
+
+class DropdownFillGuard(unittest.TestCase):
+    def test_type_action_cannot_silently_fill_arco_select(self):
+        from unittest import mock
+        from apps.case_govern.case_runner import explorer
+
+        page = mock.Mock()
+        modal = mock.Mock()
+        modal.count.return_value = 0
+        page.locator.return_value = modal
+        field = mock.Mock()
+        field.count.return_value = 1
+        target = mock.Mock()
+        target.get_attribute.return_value = 'arco-select-view-input'
+        field.first = target
+        page.get_by_label.return_value = field
+
+        with self.assertRaisesRegex(explorer.ExploreError, '下拉选择控件.*select'):
+            explorer._fill_by_label(page, '主推国家', '美国')
+        target.fill.assert_not_called()
 
 
 class ControlCategoryFilter(unittest.TestCase):

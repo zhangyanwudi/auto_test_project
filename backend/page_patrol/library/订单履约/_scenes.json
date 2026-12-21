@@ -1,0 +1,75 @@
+{
+  "module": "订单履约",
+  "scenes": [
+    {
+      "scene_id": "新建活动",
+      "title": "新建活动",
+      "signature": [],
+      "methods": [
+        {
+          "id": "m_0001",
+          "scene_id": "新建活动",
+          "target": "活动名称",
+          "action": "type",
+          "spec": {
+            "label": "活动名称",
+            "value": "202612-美国-Block Blast Lite"
+          },
+          "anchor": {},
+          "verify": {},
+          "source": "ai_explore",
+          "status": "active",
+          "stats": {
+            "success": 8,
+            "fail": 0,
+            "consec_locate_fail": 0,
+            "last_used": "2026-12-20 14:40:33"
+          },
+          "created": "2026-12-20 13:25:34"
+        },
+        {
+          "id": "m_0002",
+          "scene_id": "新建活动",
+          "target": "主推国家",
+          "action": "select",
+          "spec": {
+            "label": "主推国家",
+            "value": "美国"
+          },
+          "anchor": {},
+          "verify": {},
+          "source": "ai_explore",
+          "status": "active",
+          "stats": {
+            "success": 8,
+            "fail": 0,
+            "consec_locate_fail": 0,
+            "last_used": "2026-12-20 14:40:35"
+          },
+          "created": "2026-12-20 13:25:52"
+        },
+        {
+          "id": "m_0003",
+          "scene_id": "新建活动",
+          "target": "产品",
+          "action": "select",
+          "spec": {
+            "label": "产品",
+            "value": "Block Blast Lite"
+          },
+          "anchor": {},
+          "verify": {},
+          "source": "ai_explore",
+          "status": "active",
+          "stats": {
+            "success": 8,
+            "fail": 0,
+            "consec_locate_fail": 0,
+            "last_used": "2026-12-20 14:40:38"
+          },
+          "created": "2026-12-20 13:27:25"
+        }
+      ]
+    }
+  ]
+}

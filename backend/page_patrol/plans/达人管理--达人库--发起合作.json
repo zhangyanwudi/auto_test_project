@@ -1,13 +1,45 @@
 {
   "goal": "达人管理--达人库--发起合作",
-  "built_at": "2026-12-18 17:05:18",
-  "nodes": [],
-  "status": "draft",
+  "built_at": "2026-12-20 12:59:54",
+  "nodes": [
+    {
+      "seq": 1,
+      "kind": "nav",
+      "page": "达人管理--达人库",
+      "target": "订单履约",
+      "action": "click",
+      "method_id": "m_0005",
+      "params": {},
+      "scope": "page",
+      "waited_ms": 2
+    },
+    {
+      "seq": 2,
+      "kind": "nav",
+      "page": "达人管理--达人库",
+      "target": "活动管理",
+      "action": "click",
+      "method_id": "m_0006",
+      "params": {},
+      "scope": "page",
+      "waited_ms": 2
+    },
+    {
+      "seq": 3,
+      "kind": "op",
+      "page": "达人管理--达人库",
+      "target": "新建",
+      "action": "click",
+      "method_id": "m_0007",
+      "params": {},
+      "scope": "page"
+    }
+  ],
+  "status": "ready",
   "write_confirmed": false,
   "spec": "/Users/admin/Desktop/ZnYan/auto_test_project/backend/page_patrol/requirements/达人管理--达人库--发起合作.md",
   "library": {
     "module": "达人管理",
     "page": "达人库"
-  },
-  "failed_candidates": {}
+  }
 }

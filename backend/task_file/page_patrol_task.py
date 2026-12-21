@@ -10,13 +10,13 @@
   # 1. AI 探索并生成模块 JSON（会打开浏览器）
   ./debug_task.sh page_patrol_task.py explore \
       --goal "达人管理--上传达人--单个上传，……" \
-      --json page_patrol/examples/达人管理.example.json
+      --json page_patrol/examples/达人管理--上传达人--单个上传.example.json
 
   # 2. 执行 case（--dry-run 只检查计划，不打开浏览器）
   ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py --dry-run
   ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py
 
-录入数据写在模块 JSON 的 operations.<操作>.data 中，case 只指定目标与执行方式。
+录入数据写在每个 case 独立的 page_patrol/examples/<CASE_NAME>.example.json 中，case 通过 JSON_PATH_IN_EXAMPLES 指向自己的数据文件。
 """
 import argparse
 import os
@@ -124,14 +124,10 @@ def run_case(name, dry_run=False, upload='', headless=False, order_type=None, ch
         nickname, expect_type = mod.expected(order_type=order_type, chained=chained)
         post = mod.make_post_check(data, nickname, expect_type)
     code, rep = _run_data(data, dry_run, upload, headless, post_check=post, response_watch=watch)
-    # 上传达人成功且校验通过：只把达人名称（唯一标识）写入缓存，供后续创建订单脚本读取，不再串联执行
-    if code == 0 and rep and getattr(mod, 'CACHE_KEY', None) == 'kol_sys' and not dry_run:
-        from base_utils.persist_base import PersistBase
-        ops = base['pages']['上传达人']['operations']['单个上传']['data']
-        upload_type = str(ops['其他信息']['达人类型']).upper()
-        PersistBase(mod.CACHE_NAME, persist_dir=patrol_core.CACHE_DIR).put(
-            mod.CACHE_KEY, {'nickname': rep['marker'], '达人类型': upload_type})
-        print(f'✅ 已缓存达人名称 {rep["marker"]}（达人类型 {upload_type}），未调用创建订单')
+    # 执行成功（含最终校验通过）后，交由 case 自身回调处理成功产物，例如写入共享缓存。
+    if code == 0 and rep and not dry_run and hasattr(mod, 'on_success'):
+        mod.on_success(rep['marker'], data)
+        print(f'✅ Case 成功回调完成：{mod.CASE_NAME}')
     return code
 
 
@@ -215,7 +211,11 @@ def cmd_op_explore(args):
     from page_patrol import engine
     if args.dry_run:
         from page_patrol import store
-        page, steps = engine.parse_spec(args.spec) if args.spec else (None, [])
+        if args.spec:
+            plan = store.load_plan(args.plan) if args.plan and os.path.isfile(args.plan) else {}
+            page, steps = engine.parse_plan_steps(args.spec, plan, allow_empty=True)
+        else:
+            page, steps = None, []
         lib = store.load_library(*engine.library_key(args.goal))
         for st in steps:
             cands = store.candidates(lib, st['target'], st['action'])

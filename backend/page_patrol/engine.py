@@ -153,19 +153,17 @@ def check_draft_sentences(content):
     return bad
 
 
-def parse_spec(spec_path):
-    """从 requirements 文件解析页面路径与步骤。"""
+def parse_spec(spec_path, allow_empty=False, step_texts=None):
+    """从 requirements 读取约定；步骤可由计划文件提供，兼容旧版内嵌步骤的 requirements。"""
     with open(spec_path, encoding='utf-8') as f:
         text = f.read()
-    return parse_spec_text(text, source=spec_path)
+    return parse_spec_text(text, source=spec_path, allow_empty=allow_empty, step_texts=step_texts)
 
 
-def parse_spec_text(text, source='<memory>'):
-    """解析 requirements 文本，返回 (页面路径, 步骤列表)。
+def parse_spec_text(text, source='<memory>', allow_empty=False, step_texts=None):
+    """解析约定文本和步骤，返回 (页面路径, 步骤列表)。
 
-    「## 操作步骤」是唯一的步骤来源，编号连续。步骤末尾标注「（导航）」的为导航步骤（kind=nav），
-    导航步骤点击后等待下一级菜单出现；其余为页内操作（kind=op）。
-    为兼容旧草稿，仍读取「## 页面进入」段落（同样视为导航），且排在操作步骤之前。
+    优先使用 plan 中的 step_texts；未提供时兼容旧版 requirements 的内嵌编号步骤。
     每个步骤 = {seq, kind, page, text, target, action}。
     """
     check_placeholders(text)
@@ -189,7 +187,7 @@ def parse_spec_text(text, source='<memory>'):
                           'row': row, 'column': column, 'value': value})
             return
         action = next((a for verb, a in VERB_ACTIONS if verb in content), 'click')
-        intent = content.startswith(('录入「', '选择「'))  # 意图句式：动作由控件类型决定（8.2）
+        intent = content.startswith(('录入「', '填写「', '输入「', '选择「'))  # 动作以页面实际控件类型为准
         steps.append({'seq': len(steps) + 1, 'kind': kind, 'page': page, 'text': display_text,
                       'target': extract_target(content), 'action': action, 'intent': intent})
 
@@ -198,7 +196,14 @@ def parse_spec_text(text, source='<memory>'):
         m = re.match(r'^\s*\d+[\.、]\s*(.+?)\s*$', line)
         if m:
             _add(m.group(1), 'nav')
-    for line in _section(text, '操作步骤').splitlines():
+    if step_texts is None:
+        operation_lines = _section(text, '操作步骤').splitlines()
+    else:
+        operation_lines = [
+            f'{i}. {item.get("text", "") if isinstance(item, dict) else item}'
+            for i, item in enumerate(step_texts, 1)
+        ]
+    for line in operation_lines:
         m = re.match(r'^\s*\d+[\.、]\s*(.+?)\s*$', line)
         if not m:
             continue
@@ -208,9 +213,18 @@ def parse_spec_text(text, source='<memory>'):
                          if note[len('（补充：'):-1].strip() not in _RETRY_SUPPLEMENT_VALUES]
         display_text = content + ''.join(visible_notes) + ('（导航）' if is_nav else '')
         _add(content, 'nav' if is_nav else 'op', source_text=display_text)
-    if not any(s['kind'] == 'op' for s in steps):
-        raise ValueError(f'需求文本没有「## 操作步骤」中的编号步骤：{source}')
+    if not any(s['kind'] == 'op' for s in steps) and not allow_empty:
+        raise ValueError(f'未提供可执行的页面操作步骤：{source}')
     return page, steps
+
+
+def parse_plan_steps(spec_path, plan, allow_empty=False):
+    """从计划的 steps 读取工作台步骤；旧计划缺少 steps 时回退解析旧 requirements。"""
+    with open(spec_path, encoding='utf-8') as f:
+        text = f.read()
+    stored = plan.get('steps')
+    return parse_spec_text(text, source=spec_path, allow_empty=allow_empty,
+                           step_texts=stored if stored else None)
 
 
 def resolve_inputs(inputs):
@@ -843,27 +857,40 @@ def find_node_method(n, lib, scene_lib):
     return store.find_method(lib, n['method_id'])
 
 
-def replay_prefix(page, nodes, lib, inputs, upload, marker, scene_lib=None):
-    """在当前 context 中按节点顺序执行（不调用 AI）。返回 (ok, seq, kind, msg)。"""
-    for n in nodes:
+def replay_prefix(page, nodes, lib, inputs, upload, marker, scene_lib=None, progress=None, step_texts=None):
+    """在当前 context 中按节点顺序执行（不调用 AI）；可将前缀回放结果反馈给工作台。"""
+    step_texts = step_texts or {}
+
+    def report(node, status, detail):
+        if progress:
+            progress({'seq': node['seq'], 'text': step_texts.get(node['seq']) or node.get('target', ''),
+                      'status': status, 'source': '前缀回放', 'method_id': node.get('method_id'),
+                      'detail': detail})
+
+    for idx, n in enumerate(nodes):
         m = find_node_method(n, lib, scene_lib)
         if m is None or m['status'] != 'active':
-            return False, n['seq'], 'locate', f'方法 {n["method_id"]} 不存在或已停用'
+            detail = f'方法 {n["method_id"]} 不存在或已停用'
+            report(n, 'failed', detail)
+            return False, n['seq'], 'locate', detail
         try:
             exec_method(page, with_row_params(m, n), marker, inputs, upload)
             store.record_result(owner_lib(m, lib, scene_lib), m['id'], True)
         except Exception as e:  # noqa: BLE001
             kind = classify(e)
             store.record_result(owner_lib(m, lib, scene_lib), m['id'], False, kind)
+            report(n, 'failed', str(e))
             return False, n['seq'], kind, str(e)
-        idx = nodes.index(n)
         if idx + 1 < len(nodes) and nodes[idx + 1].get('target'):
             try:
                 wait_for_next_nav(page, nodes[idx + 1]['target'])
             except TimeoutError:
-                return False, n['seq'], 'locate', (
+                detail = (
                     nav_timeout_message(page, n['target'], nodes[idx + 1]['target'], None) if n.get('kind') == 'nav'
                     else f'步骤 {n["seq"]} 完成后，等待下一步目标「{nodes[idx + 1]["target"]}」出现超时')
+                report(n, 'failed', detail)
+                return False, n['seq'], 'locate', detail
+        report(n, 'ok', '前置步骤回放成功')
     return True, None, None, None
 
 
@@ -938,6 +965,8 @@ def _finish(status, info, pending, plan, plan_path, lib, lib_key, inputs, upload
         kept_ids = {n['method_id'] for n in plan['nodes']}
         _drop_pending(plan, lib, [mid for mid in pending if mid not in kept_ids], scene_lib)
         plan['status'] = 'draft'
+        plan['broken_seq'] = fail_seq
+        plan.pop('pending_boundary', None)
         store.save_plan(plan_path, plan)
         _save_all(lib_key, lib, scene_lib)
         return 1, info
@@ -959,6 +988,7 @@ def _finish(status, info, pending, plan, plan_path, lib, lib_key, inputs, upload
     _save_all(lib_key, lib, scene_lib)
     if status == 'boundary':
         plan['status'] = 'awaiting_confirm'
+        plan.pop('broken_seq', None)
         plan['pending_boundary'] = info
         store.save_plan(plan_path, plan)
         log(f'⏸ {info}')
@@ -989,10 +1019,13 @@ def _open_plan(plan_path, goal, spec_path, lib_key):
 
 # ---------- 对外入口 ----------
 
-def required_inputs_from_spec(spec_path):
-    """草稿步骤中引用的运行参数名（形如 ${inputs.X}）。"""
+def required_inputs_from_spec(spec_path, steps=None):
+    """从约定文件和计划步骤中读取运行参数名（形如 ${inputs.X}）。"""
     with open(spec_path, encoding='utf-8') as f:
         text = f.read()
+    if steps:
+        text += '\n' + '\n'.join(
+            item.get('text', '') if isinstance(item, dict) else str(item) for item in steps)
     return sorted(set(re.findall(r'\$\{inputs\.([^}]+)\}', text)))
 
 
@@ -1017,33 +1050,46 @@ def resolve_from_cache(supplied):
     return out
 
 
-def missing_inputs(spec_path, supplied):
+def missing_inputs(spec_path, supplied, steps=None):
     """草稿需要但未提供的运行参数。"""
-    return [k for k in required_inputs_from_spec(spec_path) if k not in (supplied or {})]
+    return [k for k in required_inputs_from_spec(spec_path, steps=steps) if k not in (supplied or {})]
 
 
 def explore(goal, spec_path, plan_path, inputs=None, upload=None, headless=True, budget_minutes=0, log=print,
-            progress=None, hint_images=None):
+            progress=None, hint_images=None, confirm_boundary=None):
     """探索（第 5 节）。草稿确认即授权执行到写入边界前的步骤；写入边界按草稿默认项（不提交）处理，不再追问。"""
     inputs = resolve_from_cache(inputs)
-    miss = missing_inputs(spec_path, inputs)
+    lib_key = library_key(goal)
+    plan = _open_plan(plan_path, goal, spec_path, lib_key)
+    _, steps = parse_plan_steps(spec_path, plan, allow_empty=True)
+    if not steps:
+        return 1, '当前计划没有可执行步骤，请先拆解用例操作步骤'
+    if not plan.get('steps'):
+        # 首次使用旧版 requirements 时迁移步骤到 plan；之后 requirements 不再作为步骤来源。
+        plan['steps'] = [step['text'] for step in steps]
+        store.save_plan(plan_path, plan)
+    miss = missing_inputs(spec_path, inputs, steps=plan.get('steps'))
     if miss:
         return 1, ('缺少运行参数：' + '、'.join(miss) + '。读取顺序：先取指令中传入的参数，没有则取缓存 kol_sys.nickname（上传达人成功后写入）。'
                    '请传入，例如「探索 <草稿名> ' + miss[0] + '=xxx」')
     inputs = resolve_inputs({**spec_data(spec_path), **(inputs or {})})
-    lib_key = library_key(goal)
-    _, steps = parse_spec(spec_path)
     lib = store.load_library(*lib_key)
     scene_lib = store.load_scenes(lib_key[0])
-    plan = _open_plan(plan_path, goal, spec_path, lib_key)
+    if confirm_boundary is not None and plan.get('write_confirmed'):
+        plan['write_confirmed'] = False
+        store.save_plan(plan_path, plan)
     start_seq = max((n['seq'] for n in plan['nodes']), default=0) + 1
     deadline = time.time() + budget_minutes * 60 if budget_minutes else None
     if deadline and time.time() > deadline:
         return 1, '超过时长上限'
-    confirmed = _boundary_confirmed(plan, spec_path)
+    # 工作台显式传入本轮授权；None 才沿用 CLI/历史计划的持久化设置。
+    confirmed = (_boundary_confirmed(plan, spec_path) if confirm_boundary is None
+                 else bool(confirm_boundary))
     with fresh_page(headless) as page:
         if start_seq > 1:
-            ok, seq, kind, msg = replay_prefix(page, plan['nodes'], lib, inputs, upload, _marker(), scene_lib)
+            step_texts = {step['seq']: step['text'] for step in steps}
+            ok, seq, kind, msg = replay_prefix(page, plan['nodes'], lib, inputs, upload, _marker(), scene_lib,
+                                              progress=progress, step_texts=step_texts)
             if not ok:
                 return 1, f'续接探索时前缀回放失败（节点 {seq}，{kind}）：{msg}'
         mk = _marker()
@@ -1068,11 +1114,21 @@ def replay(plan_path, inputs=None, upload=None, headless=True, budget_minutes=0,
            progress=None):
     """回放预期 JSON（不调用 AI）。写入边界按预期 JSON 中的 write_confirmed 决定是否执行（第 10 节）。"""
     plan = store.load_plan(plan_path)
+    _, steps = parse_plan_steps(plan['spec'], plan, allow_empty=True)
+    if not steps:
+        return 1, '当前计划没有可执行步骤，请先拆解用例操作步骤'
+    if not plan.get('steps'):
+        plan['steps'] = [step['text'] for step in steps]
+        store.save_plan(plan_path, plan)
     inputs = resolve_inputs({**spec_data(plan['spec']), **resolve_from_cache(inputs)})
     lib_key = (plan['library']['module'], plan['library']['page'])
-    _, steps = parse_spec(plan['spec'])
     if len(plan['nodes']) < len(steps):
         return 1, f'预期 JSON 未完成（{len(plan["nodes"])}/{len(steps)} 步），请先执行 op explore'
+    step_texts = {step['seq']: step['text'] for step in steps}
+    if progress:
+        for step in steps:
+            progress({'seq': step['seq'], 'text': step['text'], 'status': 'pending',
+                      'source': '回放', 'detail': '等待本轮回放'})
     deadline = time.time() + budget_minutes * 60 if budget_minutes else None
     last_failed = {}
     for _ in range(max_rounds):
@@ -1088,12 +1144,16 @@ def replay(plan_path, inputs=None, upload=None, headless=True, budget_minutes=0,
         run_nodes = plan['nodes'] if (cut is None or confirmed) else [n for n in plan['nodes'] if n['seq'] < cut]
         mk = _marker()
         with fresh_page(headless) as page:
-            ok, seq, kind, msg = replay_prefix(page, run_nodes, lib, inputs, upload, mk, scene_lib)
+            ok, seq, kind, msg = replay_prefix(page, run_nodes, lib, inputs, upload, mk, scene_lib,
+                                              progress=progress, step_texts=step_texts)
         _save_all(lib_key, lib, scene_lib)
         if ok:
             if not confirmed and cut is not None:
                 plan['status'] = 'awaiting_confirm'
                 store.save_plan(plan_path, plan)
+                if progress:
+                    progress({'seq': cut, 'text': step_texts.get(cut, ''), 'status': 'boundary',
+                              'source': '回放', 'detail': '写入边界尚未执行，等待用户确认'})
                 return 2, f'回放到写入边界（步骤 {cut}）前已通过，按草稿默认项，提交/保存未执行。'
             store.mark_ready(plan)
             store.save_plan(plan_path, plan)

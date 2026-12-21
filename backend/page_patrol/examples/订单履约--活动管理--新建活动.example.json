@@ -1,0 +1,95 @@
+{
+  "module": "订单履约",
+  "pages": {
+    "活动管理": {
+      "anchor": "活动管理",
+      "enter": {
+        "from": "首页",
+        "actions": [
+          {
+            "action": "click",
+            "label": "订单履约"
+          },
+          {
+            "action": "wait",
+            "ms": 2500
+          },
+          {
+            "action": "click",
+            "label": "活动管理"
+          },
+          {
+            "action": "wait",
+            "ms": 1800
+          }
+        ]
+      },
+      "actions": [],
+      "verify": null,
+      "goals": [
+        "订单履约--活动管理"
+      ],
+      "children": [],
+      "operations": {
+        "新建活动": {
+          "kind": "write",
+          "inputs": [
+            "活动名称"
+          ],
+          "enter": [],
+          "data": {
+            "国家": "美国",
+            "产品名称": "Block Blast Lite",
+            "自动履约开始": "",
+            "自动履约结束": ""
+          },
+          "steps": [
+            {
+              "action": "click",
+              "label": "活动管理"
+            },
+            {
+              "action": "wait",
+              "ms": 800
+            },
+            {
+              "action": "click",
+              "label": "新建"
+            },
+            {
+              "action": "type",
+              "label": "活动名称",
+              "value": "${inputs.活动名称}"
+            },
+            {
+              "action": "select",
+              "label": "请选择主推国家",
+              "value": "${data.国家}"
+            },
+            {
+              "action": "select",
+              "label": "请选择产品",
+              "value": "${data.产品名称}"
+            },
+            {
+              "action": "pick_date",
+              "label": "开始日期",
+              "value": "${data.自动履约开始}"
+            },
+            {
+              "action": "pick_date",
+              "label": "结束日期",
+              "value": "${data.自动履约结束}"
+            },
+            {
+              "action": "click",
+              "label": "保存"
+            }
+          ],
+          "verify": "${inputs.活动名称}",
+          "verify_row": "${inputs.活动名称}"
+        }
+      }
+    }
+  }
+}

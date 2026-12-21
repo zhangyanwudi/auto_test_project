@@ -106,8 +106,19 @@ export async function fetchCases(params = {}) {
   return json(await requestWithToken(`${BASE}/cases/${qs ? '?' + qs : ''}`))
 }
 
+export async function fetchCaseExpectedJson(id) {
+  return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/expected-json/`))
+}
+
+export async function saveCaseExpectedJson(id, content) {
+  return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/expected-json/`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  }))
+}
+
 export async function runCase(id, headed = false) {
-  return json(await requestWithToken(`${BASE}/cases/${id}/run/`, {
+  return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/run/`, {
     method: 'POST',
     body: JSON.stringify({ headed }),
   }))
@@ -127,7 +138,7 @@ export async function rollbackCase(id, version) {
 }
 
 export async function fetchCaseRuns(id) {
-  return json(await requestWithToken(`${BASE}/cases/${id}/runs/`))
+  return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/runs/`))
 }
 
 /** 共享缓存（kol_sys.json） */

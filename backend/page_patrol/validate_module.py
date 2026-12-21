@@ -13,7 +13,7 @@
      - 没有 goals 的页面无法被 target 直接指向（警告）。
 
 用法：
-  venv/bin/python page_patrol/validate_module.py page_patrol/examples/达人管理.example.json
+  venv/bin/python page_patrol/validate_module.py page_patrol/examples/达人管理--上传达人--单个上传.example.json
 返回码：0 通过（可有警告），1 存在错误。
 """
 import json

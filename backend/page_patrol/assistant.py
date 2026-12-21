@@ -4,8 +4,8 @@
 
 约定（页面巡检方案 17 节）：
   - case 名称即目标：「模块--页面--操作」，如「订单管理--合同管理--新建合同」
-  - requirements：page_patrol/requirements/<名称>.md，只能由用户确认后保存
-  - 预期操作 JSON：page_patrol/plans/<名称>.json
+  - requirements：page_patrol/requirements/<名称>.md，只保存页面路径、数据与写入边界约定，经确认后保存
+  - 预期计划：page_patrol/plans/<名称>.json，保存步骤定义与已探索节点
   - 写入边界确认：只能在用户明确确认后调用 confirm_write（由聊天工具的 user_confirmed 参数体现）
 本模块不做页面操作；浏览器相关只经 engine 调用。
 """
@@ -47,6 +47,12 @@ def save_requirements(name, content, overwrite=False, user_reply='', auto=False)
     name = check_name(name)
     if not auto and (user_reply or '').strip().lower() not in _CONFIRM_TEXTS:
         raise ValueError('未收到用户「确认」，草稿未保存；请先输出完整草稿，等待用户回复「确认」')
+    numbered_steps = any(
+        re.search(r'(?m)^\s*\d+[\.、]\s+\S', engine._section(content, section))
+        for section in ('操作步骤', '页面进入')
+    )
+    if numbered_steps:
+        raise ValueError('requirements 只记录页面路径与数据/写入约定，不记录操作步骤；步骤请保存到预期计划')
     bad = engine.check_draft_sentences(content)
     if bad:
         raise ValueError('草稿含不支持的句式（需符合页面巡检方案 8.1）：' + '；'.join(bad[:5]))
@@ -66,7 +72,9 @@ def save_requirements(name, content, overwrite=False, user_reply='', auto=False)
     with open(tmp, 'w', encoding='utf-8') as f:
         f.write(content)
     try:
-        engine.parse_spec(tmp)  # 解析校验：页面路径、编号步骤
+        page, _ = engine.parse_spec(tmp, allow_empty=True)  # requirements 只校验页面路径与约定，步骤存入预期计划
+        if not page:
+            raise ValueError('requirements 缺少「## 页面路径」')
     except Exception:
         os.remove(tmp)
         raise
@@ -108,15 +116,18 @@ def _run(fn, *args, progress=None, raw_progress=False, **kwargs):
 
 
 def explore(name, inputs=None, headless=True, progress=None, raw_progress=False, hint_images=None,
-            plan_path=None, spec_path=None):
+            plan_path=None, spec_path=None, confirm_boundary=None):
     name = check_name(name)
     default_spec, default_plan = _paths(name)
     spec_path = spec_path or default_spec
     plan_path = plan_path or default_plan
     if not os.path.isfile(spec_path):
         raise ValueError(f'未找到 requirements：{spec_path}')
-    return _run(engine.explore, name, spec_path, plan_path, inputs=inputs or {}, headless=headless,
-                hint_images=hint_images, progress=progress, raw_progress=raw_progress)
+    kwargs = {'inputs': inputs or {}, 'headless': headless, 'hint_images': hint_images,
+              'progress': progress, 'raw_progress': raw_progress}
+    if confirm_boundary is not None:
+        kwargs['confirm_boundary'] = bool(confirm_boundary)
+    return _run(engine.explore, name, spec_path, plan_path, **kwargs)
 
 
 def replay(name, inputs=None, headless=True, progress=None, raw_progress=False, plan_path=None):
@@ -203,9 +214,11 @@ def _case_script(name, module, page, operation, example_rel_path, boundary_label
         "    operation = data['pages'][PAGE]['operations'][OPERATION]",
         '    if not SAVE_ENABLED:',
         "        operation['kind'] = 'read'",
-        "        operation['steps'] = [step for step in operation.get('steps', [])",
-        "                              if not (step.get('action') == 'click' and",
-        "                                      step.get('label') in BOUNDARY_LABELS)]",
+        "        steps = operation.get('steps', [])",
+        "        boundary = next((i for i, step in enumerate(steps)",
+        "                         if step.get('action') == 'click' and",
+        "                         step.get('label') in BOUNDARY_LABELS), None)",
+        "        operation['steps'] = steps[:boundary] if boundary is not None else steps",
         "        operation['verify'] = None",
         "        operation.pop('verify_row', None)",
         '    return data',
@@ -214,10 +227,10 @@ def _case_script(name, module, page, operation, example_rel_path, boundary_label
 
 
 def gen_case(name, overwrite=False):
-    """从已探索计划生成 cases/<goal>.py 与 examples/<module>.example.json。
+    """从已探索计划生成 cases/<goal>.py 与 examples/<goal>.example.json。
 
-    如果同名脚本是人工维护的，只在它已指向相同示例 JSON 和 target 时保留；不覆盖不兼容脚本。
-    同名模块 JSON 的其它页面、操作及既有 data 字段都会保留。
+    每个用例独占一个同名 JSON；生成或更新时不读取、合并其它用例的数据文件。
+    如果同名脚本是人工维护的，只在它已指向相同用例 JSON 和 target 时保留；不覆盖不兼容脚本。
     """
     name = check_name(name)
     module, page, operation_name = name.split('--')
@@ -227,7 +240,9 @@ def gen_case(name, overwrite=False):
     plan = store.load_plan(plan_path)
     if plan.get('goal') != name:
         raise ValueError('计划目标与用例名称不一致，不能生成用例')
-    _, spec_steps = engine.parse_spec(spec_path)
+    _, spec_steps = engine.parse_plan_steps(spec_path, plan, allow_empty=True)
+    if not spec_steps:
+        raise ValueError('计划没有可生成用例的操作步骤')
     nodes = sorted(plan.get('nodes') or [], key=lambda item: item.get('seq', 0))
     if len(nodes) < len(spec_steps):
         raise ValueError(f'计划未完成（{len(nodes)}/{len(spec_steps)} 步），不能生成用例')
@@ -259,9 +274,9 @@ def gen_case(name, overwrite=False):
     if any(word in operation_name for word in ('删除', '移除', '销毁')):
         raise ValueError('删除/移除类操作不支持自动生成，请人工编写并单独审批')
 
-    example_path = os.path.join(PATROL_DIR, 'examples', f'{module}.example.json')
+    example_path = os.path.join(PATROL_DIR, 'examples', f'{name}.example.json')
     case_path = os.path.join(PATROL_DIR, 'cases', f'{name}.py')
-    example_rel_path = f'examples/{module}.example.json'
+    example_rel_path = f'examples/{name}.example.json'
     if os.path.isfile(example_path):
         with open(example_path, encoding='utf-8') as f:
             module_json = json.load(f)
@@ -357,13 +372,18 @@ def gen_case(name, overwrite=False):
     return {'case_path': case_path, 'example_path': example_path, 'name': name}
 
 
+def is_confirm_reply(user_reply):
+    """判断用户是否明确确认执行写入边界。"""
+    return (user_reply or '').strip().lower() in _CONFIRM_TEXTS
+
+
 def confirm_write(name, user_reply, revoke=False):
     """写入边界确认。user_reply 必须是用户本人的确认文字（如「确认」），否则拒绝。"""
     name = check_name(name)
     _, plan_path = _paths(name)
     if not os.path.isfile(plan_path):
         raise ValueError(f'未找到预期 JSON：{name}.json')
-    if not revoke and (user_reply or '').strip().lower() not in _CONFIRM_TEXTS:
+    if not revoke and not is_confirm_reply(user_reply):
         raise ValueError('未收到用户明确确认，写入边界未确认')
     plan = engine.confirm_write(plan_path, revoke=revoke)
     return {'write_confirmed': plan.get('write_confirmed'), 'pending_boundary': plan.get('pending_boundary')}

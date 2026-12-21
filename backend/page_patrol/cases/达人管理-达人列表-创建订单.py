@@ -9,8 +9,8 @@ Case：订单履约 → 创建订单
        koc → 昵称 ZnYan
        kol → 昵称 ZnYan-kol
 
-订单数据（活动名称、平台、报价）来自 page_patrol/examples/订单履约.example.json 的
-operations.创建订单.data，可直接修改。
+订单数据（活动名称、平台、报价）来自
+page_patrol/examples/订单履约-创建订单.example.json 的 operations.创建订单.data，可直接修改。
 
 命令：
   ./debug_task.sh page_patrol_task.py case --case 达人管理-达人列表-创建订单.py --order_type=koc
@@ -29,7 +29,7 @@ from page_patrol.patrol_core import CACHE_DIR
 SAVE_ENABLED = True  # 人工确认后再打开（控制最终「提交审核」）
 
 CASE_NAME = '订单履约-创建订单'
-JSON_PATH_IN_EXAMPLES = 'examples/订单履约.example.json'
+JSON_PATH_IN_EXAMPLES = 'examples/订单履约-创建订单.example.json'
 TARGET = '订单履约--创建订单'
 
 # 共享节点（persist_base 缓存 kol_sys.json 中的同名键）：达人昵称与达人类型只存这一处

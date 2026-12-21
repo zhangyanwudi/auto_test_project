@@ -16,8 +16,8 @@ from django.views.decorators.http import require_http_methods
 
 from apis.case_govern.views import _current_user_name
 from apps.patrol import projects, services
-from apps.patrol.models import (ZPatrolCase, ZPatrolRun, ZPatrolSession,
-                                ZPatrolSuite, ZPatrolSuiteItem)
+from apps.patrol.models import ZPatrolSession
+from apps.patrol import file_store
 from apps.users.decorators import require_valid_token
 from base_utils.time_base import format_datetime_utc8
 
@@ -105,6 +105,25 @@ def _preview_steps(plan_path):
              'hover': '悬停', 'click_force': '点击', 'click_role': '点击',
              'type_following': '录入', 'click_dispatch': '点击', 'assert_row': '校验',
              'while_row': '循环处理'}
+    nodes = {n.get('seq'): n for n in (plan.get('nodes') or [])}
+    if plan.get('steps'):
+        broken_seq = plan.get('broken_seq')
+        boundary = plan.get('pending_boundary')
+        boundary_seq = boundary.get('seq') if isinstance(boundary, dict) else None
+        if boundary_seq is None and boundary:
+            match = re.search(r'步骤\s*(\d+)', str(boundary))
+            boundary_seq = int(match.group(1)) if match else None
+        out = []
+        for seq, item in enumerate(plan['steps'], 1):
+            text = item.get('text', '') if isinstance(item, dict) else str(item)
+            status = 'ok' if seq in nodes else 'pending'
+            if broken_seq == seq:
+                status = 'failed'
+            if boundary_seq == seq:
+                status = 'boundary'
+            out.append({'seq': seq, 'text': text, 'status': status})
+        return out
+    # 旧计划兼容：没有 steps 字段时仅能从已有节点生成预览。
     out = []
     for n in sorted(plan.get('nodes') or [], key=lambda x: x.get('seq', 0)):
         target = n.get('target') or f'节点 {n.get("seq")}'
@@ -125,12 +144,13 @@ def _session_events(s):
 
 def session_json(s):
     shot = _failure_shot(s.error)
+    effective_status, effective_verify_ok = services.session_verification_state(s)
     return {
         'id': s.id, 'name': s.name, 'case_name': s.case_name,
         'project': s.project, 'env_key': s.env_key, 'account': s.account,
         'data_prefix': s.data_prefix, 'description': s.description,
         'case_id': s.case_id,
-        'status': s.status, 'verify_ok': s.verify_ok, 'error': s.error,
+        'status': effective_status, 'verify_ok': effective_verify_ok, 'error': s.error,
         'failure_shot': shot,
         'events': _session_events(s),
         'chat': services.load_chat(s),
@@ -141,15 +161,18 @@ def session_json(s):
 
 
 def case_json(c):
+    key = getattr(c, 'key', getattr(c, 'id', ''))
+    runs = file_store.get_runs(key) if key else []
+    latest = runs[0] if runs else {}
     return {
-        'id': c.id, 'name': c.name, 'module': c.module, 'page': c.page,
-        'type': 'formal',
-        'plan_version': c.plan_version, 'step_count': c.step_count,
-        'runner': c.runner, 'has_plan': bool(c.plan_path),
-        'status': c.status, 'last_status': c.last_status,
-        'last_run_at': _dt(c.last_run_at), 'last_duration_ms': c.last_duration_ms,
-        'repair_count': c.repair_count, 'last_repair_at': _dt(c.last_repair_at),
-        'create_time': _dt(c.create_time),
+        'id': key, 'case_key': key, 'name': c.name, 'module': c.module, 'page': c.page,
+        'type': 'formal', 'plan_version': getattr(c, 'plan_version', 1),
+        'step_count': getattr(c, 'step_count', 0), 'runner': 'module',
+        'has_plan': bool(getattr(c, 'json_path', '')),
+        'status': 'active', 'last_status': latest.get('status', 'never'),
+        'last_run_at': latest.get('create_time', ''),
+        'last_duration_ms': latest.get('duration_ms', 0),
+        'repair_count': 0, 'last_repair_at': '', 'create_time': '',
     }
 
 
@@ -177,11 +200,9 @@ def _temp_cases(qs=None):
 def case_name_search(request):
     """用例名称下拉搜索：正式用例 + 临时用例，按名称过滤。"""
     q = (request.GET.get('q') or '').strip()
-    formals = ZPatrolCase.objects.all()
-    if q:
-        formals = formals.filter(name__icontains=q)
-    out = [{'name': c.name, 'type': 'formal', 'case_id': c.id,
-            'status': c.status, 'step_count': c.step_count} for c in formals[:200]]
+    formals = [c for c in file_store.list_cases() if not q or q.lower() in c['name'].lower()]
+    out = [{'name': c['name'], 'type': 'formal', 'case_key': c['case_key'],
+            'status': c['status'], 'step_count': c['step_count']} for c in formals[:200]]
     out += _temp_cases(q)
     # 正式用例优先，同名时不再列临时
     names = {x['name'] for x in out if x['type'] == 'formal'}
@@ -228,24 +249,22 @@ def sessions(request):
         return _err('请求体格式错误')
     project = (body.get('project') or '').strip()
     conf = projects.resolve(project)
-    case_id = int(body.get('case_id') or 0)
     name = (body.get('name') or '').strip()[:160]
-    case = ZPatrolCase.objects.filter(pk=case_id).first() if case_id else None
+    case_key = (body.get('case_key') or '').strip()
+    case = file_store.get_case(case_key) if case_key else None
     if case is None and name and not CASE_NAME_RE.match(name):
         return _err('用例名称需按「模块--页面--操作」三段填写，如：达人管理--达人列表--创建订单')
     if case is not None:
-        # 修复会话：带入用例名称与预期 JSON 路径，工作台据此展示用例内容
-        name = name or f'修复：{case.name}'
-        project = project or ''
+        name = name or case.name
     session = ZPatrolSession.objects.create(
         name=name,
         project=project[:64],
         env_key=conf['env_key'][:32],
         account=conf['account'][:64],
         data_prefix=conf['data_prefix'][:32],
-        case_id=case.id if case else 0,
+        case_id=0,
         case_name=case.name if case else '',
-        plan_path=(case.plan_path or '') if case else '',
+        plan_path=services._plan_path(case.name) if case else '',
         creator=_current_user_name(request),
     )
     return _ok(session_json(session), '已创建')
@@ -263,16 +282,13 @@ def session_lookup(request):
     name = (request.GET.get('name') or '').strip()
     if not CASE_NAME_RE.match(name):
         return _err('用例名称需按「模块--页面--操作」三段填写')
-    case = ZPatrolCase.objects.filter(name=name).first()
+    case = file_store.get_case(file_store.case_key(name))
     out = {'name': name, 'case': None, 'session': None}
     if case is not None:
-        # 存在同名临时节点（*.repair.json）时，右侧优先展示临时节点步骤，状态视为「修复中」；
-        # 没有临时节点则展示正式步骤，状态「待修复」
         temp_plan = services._temp_plan_path(name)
         has_temp = os.path.isfile(temp_plan)
-        out['case'] = {**case_json(case),
-                       'has_temp_plan': has_temp,
-                       'preview_steps': _preview_steps(temp_plan if has_temp else case.plan_path)}
+        out['case'] = {**case_json(case), 'has_temp_plan': has_temp,
+                       'preview_steps': _preview_steps(temp_plan if has_temp else services._plan_path(name))}
     # 最近一个同名且未关联正式用例的临时探索会话
     s = (ZPatrolSession.objects.filter(case_name=name, case_id=0)
          .order_by('-id').first())
@@ -293,7 +309,8 @@ def session_detail(request, pk):
         return _err('会话不存在', 404)
     services.reconcile_session(session)  # 任务已不在内存时收敛为 failed
     data = session_json(session)
-    data['cases'] = [case_json(c) for c in ZPatrolCase.objects.filter(session_id=pk)]
+    file_case = file_store.get_case(file_store.case_key(session.case_name)) if session.case_name else None
+    data['cases'] = [case_json(file_case)] if file_case else []
     return _ok(data)
 
 
@@ -331,16 +348,7 @@ def session_repair(request, pk):
     session = ZPatrolSession.objects.filter(pk=pk).first()
     if session is None:
         return _err('会话不存在', 404)
-    body = _body(request) or {}
-    case_id = int(body.get('case_id') or 0)
-    if not ZPatrolCase.objects.filter(pk=case_id).exists():
-        return _err('用例不存在', 404)
-    job_id = services.start_repair(
-        pk, case_id,
-        supplement=(body.get('supplement') or '').strip() or None,
-        image_paths=_save_hint_images(body.get('images') or body.get('image')),
-    )
-    return _ok({'job_id': job_id}, '已开始修复')
+    return _err('文件型用例请在用例巡检页面编辑关联的数据 JSON，再重新执行', 409)
 
 
 @csrf_exempt
@@ -369,18 +377,22 @@ def session_generate(request, pk):
 @require_http_methods(['POST'])
 @require_valid_token
 def session_confirm(request, pk):
-    """写入边界确认。"""
+    """用户明确确认后，从已通过前缀续接执行写入边界和后续结果校验。"""
     from page_patrol import assistant
     session = ZPatrolSession.objects.filter(pk=pk).first()
     if session is None:
         return _err('会话不存在', 404)
+    effective_status, _ = services.session_verification_state(session)
+    if effective_status != 'awaiting_confirm':
+        return _err('当前没有待确认的保存/提交边界', 409)
     body = _body(request) or {}
+    if not assistant.is_confirm_reply(body.get('reply')):
+        return _err('请明确回复「确认」后再执行保存/提交', 400)
     try:
-        result = assistant.confirm_write(session.case_name, body.get('reply') or '确认',
-                                         revoke=bool(body.get('revoke')))
+        job_id = services.continue_after_boundary_confirmation(pk)
     except (ValueError, FileNotFoundError) as e:
-        return _err(str(e))
-    return _ok(result, '已确认')
+        return _err(str(e), 409)
+    return _ok({'job_id': job_id}, '确认收到，开始执行写入并校验结果')
 
 
 @csrf_exempt
@@ -416,91 +428,143 @@ def job_detail(request, job_id):
 @require_http_methods(['GET'])
 @require_valid_token
 def cases(request):
-    qs = ZPatrolCase.objects.all()
+    rows = file_store.list_cases()
     module = (request.GET.get('module') or '').strip()
     status = (request.GET.get('status') or '').strip()
     if module:
-        qs = qs.filter(module=module)
+        rows = [row for row in rows if row['module'] == module]
     if status:
-        qs = qs.filter(last_status=status)
-    return _ok([case_json(c) for c in qs[:300]])
+        rows = [row for row in rows if row['last_status'] == status]
+    return _ok(rows[:300])
+
+
+def _case_expected_json_path(case_key):
+    """仅从可信用例脚本元数据解析 JSON 路径，不接受客户端文件路径。"""
+    resolved = file_store.resolve_case(case_key)
+    if not resolved:
+        raise ValueError('未找到用例脚本')
+    case, mod = resolved
+    if hasattr(mod, 'run_review'):
+        raise ValueError('该自定义脚本没有可编辑的预期 JSON')
+    if not case.json_path:
+        raise ValueError('用例未声明预期 JSON 文件')
+    if not os.path.isfile(case.json_path):
+        raise ValueError('预期 JSON 文件不存在')
+    return case.json_path
+
+
+@csrf_exempt
+@require_http_methods(['GET', 'PUT'])
+@require_valid_token
+def case_expected_json(request, case_key):
+    """直接读取或保存 case 脚本关联的示例 JSON 文件。"""
+    try:
+        path = _case_expected_json_path(case_key)
+    except Exception as e:  # noqa: BLE001 - 用例脚本元数据异常需返回可读错误
+        return _err(str(e), 400)
+
+    if request.method == 'GET':
+        try:
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            return _err(f'读取预期 JSON 失败：{e}', 400)
+        return _ok({'content': data, 'file_name': os.path.basename(path)})
+
+    if len(request.body) > 1024 * 1024:
+        return _err('JSON 文件不能超过 1 MiB')
+    body = _body(request)
+    content = body.get('content') if body else None
+    if not isinstance(content, str):
+        return _err('content 必须是 JSON 文本')
+    try:
+        data = json.loads(content, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f'非法数值：{value}')))
+        from page_patrol import patrol_core
+        resolved = file_store.resolve_case(case_key)
+        if not resolved:
+            raise ValueError('用例不存在')
+        case, mod = resolved
+        if not isinstance(data, dict) or not isinstance(data.get('pages'), dict) or not data.get('module'):
+            raise ValueError('模块 JSON 需要包含 module 与 pages 对象')
+        validation_data = json.loads(json.dumps(data))
+        target = getattr(mod, 'TARGET', '')
+        inputs = {}
+        if target and '--' in target:
+            _page_name, op_name = target.rsplit('--', 1)
+            operation = next((ops.get(op_name) for page_data in validation_data['pages'].values()
+                              for ops in [page_data.get('operations') or {}] if op_name in ops), {})
+            from page_patrol import patrol_core
+            from apps.case_govern.case_runner import node_cache
+            for input_name in node_cache.required_inputs(operation.get('steps') or []):
+                inputs[input_name] = 'validation'
+        validation_data['run'] = {'target': target, 'inputs': inputs, 'filters': {}}
+        _plan, errors = patrol_core.validate(validation_data)
+        if errors:
+            raise ValueError('数据校验失败：' + '；'.join(errors))
+    except Exception as e:  # noqa: BLE001 - build() 的业务校验错误反馈给编辑器
+        return _err(f'JSON 内容不合法：{e}')
+
+    import tempfile
+    try:
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=os.path.dirname(path),
+                                         prefix='.expected_', suffix='.tmp', delete=False) as f:
+            json.dump(data, f, ensure_ascii=False, indent=2, allow_nan=False)
+            f.write('\n')
+            temp_path = f.name
+        os.replace(temp_path, path)
+    except OSError as e:
+        try:
+            if 'temp_path' in locals() and os.path.exists(temp_path):
+                os.remove(temp_path)
+        except OSError:
+            pass
+        return _err(f'保存预期 JSON 失败：{e}', 500)
+    return _ok({'file_name': os.path.basename(path)}, '预期 JSON 已保存')
 
 
 @csrf_exempt
 @require_http_methods(['POST'])
 @require_valid_token
-def case_run(request, pk):
-    if not ZPatrolCase.objects.filter(pk=pk).exists():
-        return _err('用例不存在', 404)
-    body = _body(request) or {}
-    # headed=True：有界面执行，便于人工验收；默认无界面
-    return _ok({'job_id': services.run_case(pk, headless=not bool(body.get('headed')))}, '已开始执行')
-
-
-@csrf_exempt
-@require_http_methods(['POST'])
-@require_valid_token
-def case_repair(request, pk):
-    if not ZPatrolCase.objects.filter(pk=pk).exists():
-        return _err('用例不存在', 404)
+def case_run(request, case_key):
+    if file_store.get_case(case_key) is None:
+        return _err('用例文件不存在', 404)
     body = _body(request) or {}
     try:
-        job_id = services.repair_case(pk, (body.get('supplement') or '').strip() or None)
+        job_id = services.run_case(case_key, headless=not bool(body.get('headed')))
     except ValueError as e:
-        return _err(str(e), 409)
-    return _ok({'job_id': job_id}, '已开始修复')
-
-
-@csrf_exempt
-@require_http_methods(['POST'])
-@require_valid_token
-def case_rollback(request, pk, version):
-    try:
-        case = services.rollback_case(pk, int(version))
-    except ZPatrolCase.DoesNotExist:
-        return _err('用例不存在', 404)
-    except ValueError as e:
-        return _err(str(e))
-    return _ok(case_json(case), '已回滚')
+        return _err(str(e), 404)
+    return _ok({'job_id': job_id}, '已开始执行')
 
 
 @require_http_methods(['GET'])
 @require_valid_token
-def case_runs(request, pk):
-    runs = ZPatrolRun.objects.filter(case_id=pk)[:30]
+def case_runs(request, case_key):
+    if file_store.get_case(case_key) is None:
+        return _err('用例文件不存在', 404)
     out = []
-    for r in runs:
+    for run in file_store.get_runs(case_key)[:30]:
         try:
-            detail = json.loads(r.detail or '[]')
+            detail = json.loads(run.get('detail') or '[]')
         except ValueError:
             detail = []
-        # 兼容两种历史格式：早期存的是字符串数组（plan 执行计划），现在存 {steps, screenshot}
         if isinstance(detail, dict):
             raw_steps = detail.get('steps') or []
             screenshot = detail.get('screenshot') or ''
         else:
-            raw_steps = detail or []
-            screenshot = ''
+            raw_steps, screenshot = detail or [], ''
         steps = []
-        for i, s in enumerate(raw_steps, 1):
-            if isinstance(s, str):
-                steps.append({'seq': i, 'text': s, 'status': 'ok', 'detail': ''})
-            elif isinstance(s, dict) and 'text' not in s:
-                # 兼容早期存入的原始回调对象 {where, action, label, ok, detail}
-                steps.append({
-                    'seq': i,
-                    'text': (s.get('where') or '') + services._describe_action(s.get('action'), s.get('label')),
-                    'status': 'ok' if s.get('ok') else 'failed',
-                    'detail': s.get('detail') or '',
+        for i, item in enumerate(raw_steps, 1):
+            if isinstance(item, str):
+                steps.append({'seq': i, 'text': item, 'status': 'ok', 'detail': ''})
+            elif isinstance(item, dict):
+                steps.append(item if 'text' in item else {
+                    'seq': i, 'text': (item.get('where') or '') + services._describe_action(
+                        item.get('action'), item.get('label')),
+                    'status': 'ok' if item.get('ok') else 'failed',
+                    'detail': item.get('detail') or '',
                 })
-            else:
-                steps.append(s)
-        out.append({
-            'id': r.id, 'status': r.status, 'message': r.message,
-            'plan_version': r.plan_version, 'duration_ms': r.duration_ms,
-            'create_time': _dt(r.create_time), 'steps': steps,
-            'screenshot_url': (f'/api/patrol/screenshot/?path={quote(screenshot)}' if screenshot else ''),
-        })
+        out.append({**run, 'steps': steps,
+                    'screenshot_url': f'/api/patrol/screenshot/?path={quote(screenshot)}' if screenshot else ''})
     return _ok(out)
 
 
@@ -534,36 +598,30 @@ def cache_detail(request):
 @require_valid_token
 def suites(request):
     if request.method == 'GET':
-        out = []
-        for s in ZPatrolSuite.objects.all()[:200]:
-            out.append({
-                'id': s.id, 'name': s.name, 'module': s.module,
-                'stop_on_fail': s.stop_on_fail,
-                'case_count': s.items.count(),
-                'update_time': _dt(s.update_time),
-            })
-        return _ok(out)
-
+        return _ok(file_store.list_suites()[:200])
     body = _body(request)
     if body is None:
         return _err('请求体格式错误')
     name = (body.get('name') or '').strip()
     if not name:
         return _err('测试套名称不能为空')
-    suite = ZPatrolSuite.objects.create(name=name[:128], module=(body.get('module') or '')[:64],
-                                        stop_on_fail=bool(body.get('stop_on_fail')),
-                                        creator=_current_user_name(request))
-    return _ok({'id': suite.id, 'name': suite.name}, '已创建')
+    suite = file_store.save_suite({
+        'id': __import__('uuid').uuid4().hex, 'name': name[:128],
+        'module': (body.get('module') or '')[:64],
+        'stop_on_fail': bool(body.get('stop_on_fail')), 'case_keys': [],
+        'update_time': services.store.now_str(),
+    })
+    return _ok({'id': suite['id'], 'name': suite['name']}, '已创建')
 
 
 def _suite_json(suite, items):
     return {
-        'id': suite.id, 'name': suite.name, 'module': suite.module,
-        'stop_on_fail': suite.stop_on_fail,
-        'items': [{'case_id': it.case_id, 'sort_order': it.sort_order,
-                   'name': it.case.name if it.case_id else '',
-                   'last_status': it.case.last_status if it.case_id else ''}
-                  for it in items],
+        'id': suite['id'], 'name': suite.get('name', ''), 'module': suite.get('module', ''),
+        'stop_on_fail': bool(suite.get('stop_on_fail')),
+        'items': [{'case_id': item['case_key'], 'case_key': item['case_key'],
+                   'sort_order': item['sort_order'], 'name': item['case'].name,
+                   'last_status': (file_store.get_runs(item['case_key']) or [{}])[0].get('status', 'never')}
+                  for item in items],
     }
 
 
@@ -571,24 +629,27 @@ def _suite_json(suite, items):
 @require_http_methods(['GET', 'PUT', 'DELETE'])
 @require_valid_token
 def suite_detail(request, pk):
-    suite = ZPatrolSuite.objects.filter(pk=pk).first()
+    suite = file_store.get_suite(pk)
     if suite is None:
         return _err('测试套不存在', 404)
     if request.method == 'GET':
         _, items = services.suite_detail(pk)
         return _ok(_suite_json(suite, items))
     if request.method == 'DELETE':
-        suite.delete()
+        file_store.delete_suite(pk)
         return _ok(None, '已删除')
-
     body = _body(request) or {}
     if 'name' in body:
-        suite.name = (body['name'] or suite.name)[:128]
+        suite['name'] = (body['name'] or suite['name'])[:128]
     if 'stop_on_fail' in body:
-        suite.stop_on_fail = bool(body['stop_on_fail'])
-    suite.save()
+        suite['stop_on_fail'] = bool(body['stop_on_fail'])
     if isinstance(body.get('case_ids'), list):
-        services.save_suite_items(suite, [int(i) for i in body['case_ids']])
+        try:
+            services.save_suite_items(suite, [str(key) for key in body['case_ids']])
+        except ValueError as e:
+            return _err(str(e))
+    suite['update_time'] = services.store.now_str()
+    file_store.save_suite(suite)
     _, items = services.suite_detail(pk)
     return _ok(_suite_json(suite, items), '已保存')
 
@@ -597,7 +658,11 @@ def suite_detail(request, pk):
 @require_http_methods(['POST'])
 @require_valid_token
 def suite_run(request, pk):
-    if not ZPatrolSuite.objects.filter(pk=pk).exists():
+    if file_store.get_suite(pk) is None:
         return _err('测试套不存在', 404)
     body = _body(request) or {}
-    return _ok({'job_id': services.run_suite(pk, headless=not bool(body.get('headed')))}, '已开始执行')
+    try:
+        job_id = services.run_suite(pk, headless=not bool(body.get('headed')))
+    except ValueError as e:
+        return _err(str(e), 404)
+    return _ok({'job_id': job_id}, '已开始执行')

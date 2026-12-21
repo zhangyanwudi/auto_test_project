@@ -114,15 +114,38 @@ class Replay(unittest.TestCase):
                           {'seq': 2, 'page': '订单管理--合同管理', 'target': '合同名称', 'action': 'type', 'method_id': 'm_2', 'params': {}}]}
         store.save_plan(self.plan_path, plan)
 
+    def test_replay_prefix_reports_each_completed_step(self):
+        methods = [_m('m_1', '新建合同'), _m('m_2', '合同名称', 'type', {'label': '合同名称', 'value': 'x'})]
+        self._setup_plan(methods)
+        plan = store.load_plan(self.plan_path)
+        lib = store.load_library('订单管理', '合同管理', base=self.lib_base)
+        events = []
+        with mock.patch.object(engine, 'exec_method'), mock.patch.object(store, 'record_result'):
+            ok, seq, kind, message = engine.replay_prefix(
+                _StubPage(), plan['nodes'], lib, {}, None, 'marker',
+                progress=events.append, step_texts={1: '点击新建合同', 2: '录入合同名称'},
+            )
+        self.assertTrue(ok, message)
+        self.assertIsNone(seq)
+        self.assertIsNone(kind)
+        self.assertEqual([(event['seq'], event['text'], event['status']) for event in events], [
+            (1, '点击新建合同', 'ok'), (2, '录入合同名称', 'ok'),
+        ])
+
     def test_replay_success_no_ai(self):
         self._setup_plan([_m('m_1', '新建合同'), _m('m_2', '合同名称', 'type', {'label': '合同名称', 'value': '${inputs.合同名称}'})])
         ai = mock.Mock()
+        events = []
         with mock.patch.object(engine, 'fresh_page', _noop_page), \
              mock.patch.object(engine, 'exec_method'), \
              mock.patch.object(engine, 'ai_propose', ai), \
              mock.patch.object(store, 'LIBRARY_DIR', self.lib_base):
-            code, msg = engine.replay(self.plan_path, inputs={'合同名称': 'x'}, log=lambda t: None)
+            code, msg = engine.replay(self.plan_path, inputs={'合同名称': 'x'}, log=lambda t: None,
+                                      progress=events.append)
         self.assertEqual(code, 0, msg)
+        self.assertEqual([(e['seq'], e['status']) for e in events], [
+            (1, 'pending'), (2, 'pending'), (1, 'ok'), (2, 'ok'),
+        ])
         self.assertEqual(ai.call_count, 0)  # 回放成功路径不调用 AI
         self.assertEqual(json.load(open(self.plan_path, encoding='utf-8'))['status'], 'ready')
 
@@ -221,6 +244,46 @@ class Replay(unittest.TestCase):
             code, msg = engine.replay(self.plan_path, inputs={}, log=lambda t: None)
         self.assertEqual(code, 2, msg)
         self.assertNotIn('m_2', ran)  # 未确认时提交/保存不执行
+
+    def test_confirmed_explore_continues_across_save_and_post_write_step(self):
+        post_spec = os.path.join(self.tmp, 'post_write.md')
+        with open(post_spec, 'w', encoding='utf-8') as f:
+            f.write(SPEC.replace('3. 点击「保存」\n',
+                                 '3. 点击「保存」\n4. 点击「刷新列表」\n'))
+        methods = [_m('m_1', '新建合同'),
+                   _m('m_2', '合同名称', 'type', {'label': '合同名称', 'value': '${inputs.合同名称}'}),
+                   _m('m_3', '保存', 'click', {'label': '保存'}),
+                   _m('m_4', '刷新列表', 'click', {'label': '刷新列表'})]
+        store.save_library('订单管理', '合同管理', _lib_with(methods), base=self.lib_base)
+        plan = {
+            'goal': '订单管理--合同管理--新建合同', 'built_at': '', 'status': 'awaiting_confirm',
+            'spec': post_spec, 'write_confirmed': False,
+            'library': {'module': '订单管理', 'page': '合同管理'},
+            'nodes': [
+                {'seq': 1, 'page': '订单管理--合同管理', 'target': '新建合同', 'action': 'click', 'method_id': 'm_1', 'params': {}},
+                {'seq': 2, 'page': '订单管理--合同管理', 'target': '合同名称', 'action': 'type', 'method_id': 'm_2', 'params': {}},
+            ],
+        }
+        store.save_plan(self.plan_path, plan)
+        ran = []
+        def advance(page, method, *_args, **_kwargs):
+            ran.append(method['id'])
+            if method['action'] == 'click':
+                page.url += '#' + method['id']
+        with mock.patch.object(engine, 'fresh_page', _noop_page), \
+             mock.patch.object(engine, 'exec_method', side_effect=advance), \
+             mock.patch.object(engine, 'wait_for_next_nav', return_value=0), \
+             mock.patch.object(store, 'LIBRARY_DIR', self.lib_base):
+            code, msg = engine.explore(
+                '订单管理--合同管理--新建合同', post_spec, self.plan_path,
+                inputs={'合同名称': 'x'}, confirm_boundary=True, log=lambda _t: None)
+        self.assertEqual(code, 0, msg)
+        self.assertEqual(ran.count('m_3'), 1)  # 确认后保存边界只执行一次
+        self.assertIn('m_4', ran)  # 继续执行保存后的验证/列表步骤
+        with open(self.plan_path, encoding='utf-8') as f:
+            completed = json.load(f)
+        self.assertEqual(completed['status'], 'ready')
+        self.assertFalse(completed['write_confirmed'])
 
     def test_explore_stops_at_write_boundary_without_confirm(self):
         store.save_library('订单管理', '合同管理', _lib_with([

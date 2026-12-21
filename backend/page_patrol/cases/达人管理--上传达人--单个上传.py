@@ -17,7 +17,7 @@ Case：达人管理 → 单个上传
   12. 录入「选填，备注信息」为「值」
   13. 点击「保存」
 
-数据：page_patrol/examples/达人管理.example.json 的 operations.单个上传.data，可直接修改
+数据：page_patrol/examples/达人管理--上传达人--单个上传.example.json，可直接修改
 （步骤里以 ${data.X} 引用）。本次生成的数据键：其他信息、备注、平台账号、联系方式、自定义标签。
 
 命令（在 backend 目录下）：
@@ -31,7 +31,7 @@ import copy
 SAVE_ENABLED = True
 
 CASE_NAME = '达人管理--上传达人--单个上传'
-JSON_PATH_IN_EXAMPLES = 'examples/达人管理.example.json'
+JSON_PATH_IN_EXAMPLES = 'examples/达人管理--上传达人--单个上传.example.json'
 TARGET = '达人管理--上传达人--单个上传'
 PAGE = '上传达人'
 OPERATION = '单个上传'
