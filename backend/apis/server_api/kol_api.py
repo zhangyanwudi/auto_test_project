@@ -900,7 +900,7 @@ class KolsysApi(KolEnum):
             self._share.put_only(key="activity_code", value=items[0].get("value"))
         return status, items
 
-    def business_get_get_cooperation_list_data(self,activity_code:str=None,count:int=10):
+    def business_get_cooperation_list_data(self,activity_code:str=None,count:int=10):
         """获取达人合作列表"""
         if activity_code is None:
             activity_code= self._share.get_or_fetch(key="activity_code", fetcher=self.get_cooperation_activity_options,default="")
@@ -910,7 +910,23 @@ class KolsysApi(KolEnum):
             return status, resp
         items = resp.get("data", {}).get("items", [])
         # logger.debug(json.dumps(items, indent=4))
+        if items:
+            # 存活动code
+            self._share.put_only(key="cooperation_id", value=items[0].get("id"))
         return status, items
+
+
+    def business_get_cooperation_detail(self,cooperation_id:int=None):
+        """获取达人合作详情"""
+        if cooperation_id is None:
+            cooperation_id=self._share.get_or_fetch(key="cooperation_id", fetcher=self.business_get_cooperation_list_data,default="")
+        url=self.kol_url+f"/kol/api/cooperations/detail?cooperation_id={cooperation_id}"
+        status, resp = my_get(url, headers=self.headers)
+        if not status:
+            return status, resp
+        data = resp.get("data", {})
+        # logger.debug(json.dumps(data, indent=4))
+        return status, data
 
 if __name__ == "__main__":
     kolsys_api = KolsysApi(is_debug=True)
@@ -928,7 +944,7 @@ if __name__ == "__main__":
     # user_email='songzhengyang@hungrystudio.com'
     kolsys_api.get_user_token(user_email, is_set_cache=False,
                               domains=[KolEnum.Domain.KOL_TEST])
-    kolsys_api.business_get_get_cooperation_list_data()
+    kolsys_api.business_get_cooperation_detail()
 
     # status,resp=kolsys_api.query_order_reviews_list_data_by_me()
     # from task_file.run_kol_activate_pro import _check_list_has_data

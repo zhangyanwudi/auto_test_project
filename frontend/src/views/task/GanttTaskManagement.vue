@@ -6,9 +6,9 @@
     </header>
     <section class="summary-row">
       <article class="summary-card"><span class="summary-label">任务总数</span><strong class="total-text">{{ tasks.length }}</strong><span class="summary-note">当前项目计划</span></article>
-      <article class="summary-card"><span class="summary-label">进行中</span><strong class="blue-text">{{ tasks.filter(t => t.status === '进行中').length }}</strong><span class="summary-note">持续推进中</span></article>
-      <article class="summary-card"><span class="summary-label">已完成</span><strong class="green-text">{{ tasks.filter(t => t.status === '已完成').length }}</strong><span class="summary-note">任务已交付</span></article>
-      <article class="summary-card"><span class="summary-label">未进行</span><strong class="pending-text">{{ tasks.filter(t => t.status === '未进行' || t.status === '未开始').length }}</strong><span class="summary-note">等待开始的任务</span></article>
+      <article class="summary-card"><span class="summary-label">进行中</span><strong class="blue-text">{{ tasks.filter(t => taskStatus(t) === '进行中').length }}</strong><span class="summary-note">持续推进中</span></article>
+      <article class="summary-card"><span class="summary-label">已完成</span><strong class="green-text">{{ tasks.filter(t => taskStatus(t) === '已完成').length }}</strong><span class="summary-note">任务已交付</span></article>
+      <article class="summary-card"><span class="summary-label">未进行</span><strong class="pending-text">{{ tasks.filter(t => taskStatus(t) === '未进行').length }}</strong><span class="summary-note">等待开始的任务</span></article>
     </section>
     <section class="timeline-card">
       <div class="timeline-toolbar"><div class="range-control"><el-button circle plain size="small" @click="shiftRange(-7)">‹</el-button><el-button text @click="resetRange">今天</el-button><el-button circle plain size="small" @click="shiftRange(7)">›</el-button><strong>{{ rangeLabel }}</strong></div><div class="toolbar-right"><span class="legend-dot"></span><span>任务周期</span><el-button text type="primary" @click="loadTasks">刷新</el-button></div></div>
@@ -17,7 +17,7 @@
           <div class="timeline-head"><div class="task-label-head">负责人 / 任务</div><div class="days-head"><div v-for="day in days" :key="day.key" class="day-cell" :class="{ today: day.today, weekend: day.weekend }"><b>{{ day.day }}</b><small>{{ day.weekday }}</small></div></div></div>
           <div v-for="person in peopleRows" :key="person.name" class="person-row" :style="{ '--person-row-height': `${Math.max(1, person.laneCount) * 38 + 16}px` }">
             <div class="person-info"><span class="person-avatar">{{ person.name.slice(0, 1) }}</span><div class="person-meta"><strong :title="person.name">{{ person.name }}</strong><small>{{ person.items.length }} 项任务</small></div></div>
-            <div class="track"><span v-for="d in days" :key="d.key" class="track-cell" :class="{ weekend: d.weekend, today: d.today }"></span><div class="task-bars-layer" :style="{ '--lane-count': person.laneCount }"><div v-for="item in person.items" :key="item.task.id" class="task-bar" :style="barStyle(item.task, item.lane)" :title="`${item.task.name} · ${item.task.start_date} 至 ${item.task.end_date} · ${item.task.status}`" @click="openEdit(item.task)"><span class="bar-text">{{ item.task.name }}</span><el-dropdown trigger="click" @click.stop @command="cmd => handleCommand(cmd, item.task)"><button class="bar-more" aria-label="任务操作" @click.stop>···</button><template #dropdown><el-dropdown-menu><el-dropdown-item command="delete">删除任务</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div></div>
+            <div class="track"><span v-for="d in days" :key="d.key" class="track-cell" :class="{ weekend: d.weekend, today: d.today }"></span><div class="task-bars-layer" :style="{ '--lane-count': person.laneCount }"><div v-for="item in person.items" :key="item.task.id" class="task-bar" :style="barStyle(item.task, item.lane)" :title="`${item.task.name} · ${item.task.start_date} 至 ${item.task.end_date} · ${taskStatus(item.task)}`" @click="openEdit(item.task)"><span class="bar-text">{{ item.task.name }}</span><el-dropdown trigger="click" @click.stop @command="cmd => handleCommand(cmd, item.task)"><button class="bar-more" aria-label="任务操作" @click.stop>···</button><template #dropdown><el-dropdown-menu><el-dropdown-item command="delete">删除任务</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div></div>
           </div>
           <el-empty v-if="!loading && !filteredTasks.length" description="还没有任务，创建任务开始规划吧" :image-size="90"><el-button type="primary" @click="openCreate">新建任务</el-button></el-empty>
         </div>
@@ -30,7 +30,6 @@
         <el-form-item label="负责人" prop="owner"><el-select v-model="form.owner" filterable clearable placeholder="输入姓名或账号筛选并选择" style="width:100%" :loading="usersLoading"><el-option v-for="user in userOptions" :key="user.value" :label="user.label" :value="user.value" /></el-select><div class="field-hint">仅可选择系统中的启用用户</div></el-form-item>
         <div class="form-grid"><el-form-item label="开始日期" prop="start_date"><el-date-picker v-model="form.start_date" type="date" value-format="YYYY-MM-DD" placeholder="选择开始日期" style="width:100%" /></el-form-item><el-form-item label="结束日期" prop="end_date"><el-date-picker v-model="form.end_date" type="date" value-format="YYYY-MM-DD" placeholder="选择结束日期" style="width:100%" /></el-form-item></div>
         <div class="form-grid dev-time-grid"><el-form-item label="开发开始时间（选填）"><el-date-picker v-model="form.dev_start_date" type="date" value-format="YYYY-MM-DD" placeholder="选择开发开始日期" style="width:100%" /></el-form-item><el-form-item label="开发结束时间（选填）"><el-date-picker v-model="form.dev_end_date" type="date" value-format="YYYY-MM-DD" placeholder="选择开发结束日期" style="width:100%" /></el-form-item></div>
-        <el-form-item label="状态"><el-select v-model="form.status" style="width:100%"><el-option v-for="s in statuses" :key="s" :label="s" :value="s" /></el-select></el-form-item>
         <el-form-item label="说明"><el-input v-model="form.description" type="textarea" :rows="2" maxlength="1000" show-word-limit /></el-form-item>
       </el-form>
       <template #footer><el-button @click="dialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveTask">保存任务</el-button></template>
@@ -44,7 +43,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { createGanttTask, deleteGanttTask, fetchGanttTasks, updateGanttTask } from '../../api/task/gantt.js'
 import { fetchUserList } from '../../api/system/user.js'
 
-const statuses = ['未进行', '进行中', '已完成', '已延期']
+const statuses = ['未进行', '进行中', '已完成']
 const colors = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263']
 const tasks = ref([])
 const userOptions = ref([])
@@ -59,14 +58,15 @@ const today = new Date()
 const rangeStart = ref(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3))
 const rangeDays = 21
 const dayWidth = 54
-const blankForm = () => ({ name: '', owner: '', group_name: '项目任务', start_date: dateString(today), end_date: dateString(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3)), dev_start_date: '', dev_end_date: '', progress: 0, status: '未进行', color: colors[0], description: '' })
+const blankForm = () => ({ name: '', owner: '', group_name: '项目任务', start_date: dateString(today), end_date: dateString(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3)), dev_start_date: '', dev_end_date: '', progress: 0, color: colors[0], description: '' })
 const form = reactive(blankForm())
 const rules = { name: [{ required: true, message: '请输入任务名称', trigger: 'blur' }], start_date: [{ required: true, message: '请选择开始日期', trigger: 'change' }], end_date: [{ required: true, message: '请选择结束日期', trigger: 'change' }] }
 function dateString(d) { const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const day = String(d.getDate()).padStart(2, '0'); return `${y}-${m}-${day}` }
 function parseDate(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) }
 const days = computed(() => Array.from({ length: rangeDays }, (_, i) => { const d = new Date(rangeStart.value); d.setDate(d.getDate() + i); return { key: dateString(d), day: String(d.getDate()).padStart(2, '0'), weekday: ['日', '一', '二', '三', '四', '五', '六'][d.getDay()], weekend: d.getDay() === 0 || d.getDay() === 6, today: dateString(d) === dateString(new Date()) } }))
 const rangeLabel = computed(() => { const a = days.value[0]?.key; const b = days.value.at(-1)?.key; return a && b ? `${a.replaceAll('-', '.')} — ${b.replaceAll('-', '.')}` : '' })
-const filteredTasks = computed(() => statusFilter.value ? tasks.value.filter(t => t.status === statusFilter.value) : tasks.value)
+const filteredTasks = computed(() => statusFilter.value ? tasks.value.filter(t => taskStatus(t) === statusFilter.value) : tasks.value)
+function taskStatus(task) { return task.status }
 const peopleRows = computed(() => {
   const byOwner = new Map()
   for (const task of filteredTasks.value) {
@@ -85,7 +85,7 @@ const peopleRows = computed(() => {
     return { name, items, laneCount: laneEnds.length }
   }).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
 })
-function barStyle(task, lane = 0) { const start = parseDate(task.start_date); const end = parseDate(task.end_date); const origin = rangeStart.value; const startOffset = Math.round((start - origin) / 86400000); const span = Math.max(1, Math.round((end - start) / 86400000) + 1); const left = Math.max(0, startOffset); const right = Math.min(rangeDays, startOffset + span); const visible = Math.max(0, right - left); return { gridColumn: `${left + 1} / ${right + 1}`, gridRow: lane + 1, display: visible ? 'flex' : 'none', backgroundColor: task.color || '#338ced', opacity: task.status === '未进行' || task.status === '未开始' ? '.88' : '1' } }
+function barStyle(task, lane = 0) { const start = parseDate(task.start_date); const end = parseDate(task.end_date); const origin = rangeStart.value; const startOffset = Math.round((start - origin) / 86400000); const span = Math.max(1, Math.round((end - start) / 86400000) + 1); const left = Math.max(0, startOffset); const right = Math.min(rangeDays, startOffset + span); const visible = Math.max(0, right - left); return { gridColumn: `${left + 1} / ${right + 1}`, gridRow: lane + 1, display: visible ? 'flex' : 'none', backgroundColor: task.color || '#338ced', opacity: taskStatus(task) === '未进行' ? '.88' : '1' } }
 async function loadTasks() { loading.value = true; try { const res = await fetchGanttTasks(); if (res.code === 0) tasks.value = res.data || []; else ElMessage.error(res.message || '任务加载失败') } catch (e) { ElMessage.error(e.message || '任务加载失败') } finally { loading.value = false } }
 async function loadUserOptions() { usersLoading.value = true; try { const res = await fetchUserList(); if (res.code !== 0) throw new Error(res.message || '用户列表加载失败'); userOptions.value = (res.data || []).filter(user => Number(user.user_status) === 1).map(user => ({ value: user.user_cn_name || user.user_name, label: user.user_cn_name && user.user_cn_name !== user.user_name ? `${user.user_cn_name}（${user.user_name}）` : user.user_name })) } catch (e) { userOptions.value = []; ElMessage.error(e.message || '用户列表加载失败') } finally { usersLoading.value = false } }
 function openCreate() { editingId.value = null; Object.assign(form, blankForm()); dialogVisible.value = true }

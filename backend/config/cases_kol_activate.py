@@ -287,12 +287,18 @@ _CASES = [
         "name": "获取达人合作-活动信息",
         "test_only":True,
         "func": lambda api: api.get_cooperation_activity_options(),
-        "check": _check_list_has_data_by_none,
+        "check": _check_list_has_data,
     },
     {
         "name": "获取达人合作列表",
         "test_only":True,
-        "func": lambda api: api.business_get_get_cooperation_list_data(),
+        "func": lambda api: api.business_get_cooperation_list_data(),
+        "check": _check_list_has_data_by_none,
+    },
+    {
+        "name": "获取达人合作详情",
+        "test_only":True,
+        "func": lambda api: api.business_get_cooperation_detail(),
         "check": _check_list_has_data_by_none,
     },
 ]

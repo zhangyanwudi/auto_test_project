@@ -2,6 +2,7 @@ import json
 from datetime import date
 
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -18,6 +19,13 @@ def _body(request):
 
 
 def _serialize(task):
+    today = timezone.localdate()
+    if today < task.start_date:
+        status = '未进行'
+    elif today > task.end_date:
+        status = '已完成'
+    else:
+        status = '进行中'
     return {
         'id': task.id,
         'name': task.name,
@@ -28,7 +36,7 @@ def _serialize(task):
         'dev_start_date': task.dev_start_date.isoformat() if task.dev_start_date else '',
         'dev_end_date': task.dev_end_date.isoformat() if task.dev_end_date else '',
         'progress': task.progress,
-        'status': task.status,
+        'status': status,
         'color': task.color,
         'description': task.description,
     }
@@ -59,9 +67,6 @@ def _validated(body):
         return None, '开发结束时间不能早于开始时间'
     if progress < 0 or progress > 100:
         return None, '进度须在 0 到 100 之间'
-    status = str(body.get('status') or '未进行')
-    if status not in ('未进行', '未开始', '进行中', '已完成', '已延期'):
-        return None, '任务状态无效'
     color = str(body.get('color') or '#4f8df7')
     if len(color) != 7 or not color.startswith('#') or any(c not in '0123456789abcdefABCDEF' for c in color[1:]):
         color = '#4f8df7'
@@ -74,7 +79,6 @@ def _validated(body):
         'dev_start_date': dev_start,
         'dev_end_date': dev_end,
         'progress': progress,
-        'status': status,
         'color': color,
         'description': str(body.get('description') or '').strip()[:1000],
     }, None
