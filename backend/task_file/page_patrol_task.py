@@ -15,6 +15,8 @@
   # 2. 执行 case（--dry-run 只检查计划，不打开浏览器）
   ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py --dry-run
   ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py
+  # 按 TEST_SUITES 配置顺序执行达人上传与发起合作
+  ./debug_task.sh page_patrol_task.py --suite 达人上传并发起合作
 
 录入数据写在每个 case 独立的 page_patrol/examples/<CASE_NAME>.example.json 中，case 通过 JSON_PATH_IN_EXAMPLES 指向自己的数据文件。
 """
@@ -36,6 +38,15 @@ from page_patrol.explore import explore_to_json  # noqa: E402
 
 CASES_DIR = os.path.join(BACKEND, 'page_patrol', 'cases')
 
+# 测试套配置：按列表顺序执行。达人库发起合作依赖前置上传 case 写入的 kol_sys.nickname。
+TEST_SUITES = {
+    '达人合作': [
+        '达人管理--上传达人--单个上传.py',
+        '达人管理--达人库--发起合作.py',
+        '达人管理--达人合作--订单提审.py',
+    ],
+}
+
 
 def cmd_explore(args):
     ok, out, err = explore_to_json(args.goal, args.json, on_progress=lambda t: print(t, flush=True))
@@ -47,7 +58,8 @@ def cmd_explore(args):
     return 0
 
 
-def _run_data(data, dry_run, upload='', headless=False, post_check=None, response_watch=None):
+def _run_data(data, dry_run, upload='', headless=False, post_check=None, response_watch=None,
+              wait_before_browser_close_seconds=0):
     """校验并执行一份（已补全 run 的）JSON。返回 (退出码, 执行报告或 None)。"""
     plan, errors = patrol_core.validate(data)
     print('执行计划：')
@@ -61,8 +73,11 @@ def _run_data(data, dry_run, upload='', headless=False, post_check=None, respons
     print('✅ JSON 与 run 参数校验通过')
     if dry_run:
         return 0, None
-    rep = patrol_core.execute(data, upload_path=upload, headless=headless, post_check=post_check,
-                              response_watch=response_watch)
+    rep = patrol_core.execute(
+        data, upload_path=upload, headless=headless, post_check=post_check,
+        response_watch=response_watch,
+        wait_before_close_seconds=wait_before_browser_close_seconds,
+    )
     if rep['ok']:
         print('结果：通过 ✅')
         return 0, rep
@@ -102,8 +117,20 @@ def _run_review_case(mod, dry_run=False, headless=False, order_id=None):
     return code
 
 
+def _notify_case_failure(mod, error, data=None):
+    """调用 case 的失败回调；失败回调异常只记录，不掩盖原始失败。"""
+    callback = getattr(mod, 'on_failure', None)
+    if not callable(callback):
+        return
+    try:
+        callback(str(error), data)
+        print(f'↪ Case 失败回调完成：{mod.CASE_NAME}')
+    except Exception as exc:  # noqa: BLE001 - 不覆盖 case 原始失败
+        print(f'⚠️ Case 失败回调本身异常：{exc}')
+
+
 def run_case(name, dry_run=False, upload='', headless=False, order_type=None, chained=False, order_id=None):
-    """执行 case；上传达人成功后，若 case 声明了 CHAIN_NEXT，则写入缓存并调用下一个 case。"""
+    """执行一个 case 并触发完成回调；成功回调结束并返回 0 后测试套才会启动下一项。"""
     mod, name = _load_case(name)
     if mod is None:
         print(f'❌ 未找到 case 文件：{name}')
@@ -111,23 +138,41 @@ def run_case(name, dry_run=False, upload='', headless=False, order_type=None, ch
         return 1
     if hasattr(mod, 'run_review'):
         return _run_review_case(mod, dry_run=dry_run, headless=headless, order_id=order_id)
-    base = patrol_core.load_json(os.path.join(BACKEND, 'page_patrol', mod.JSON_PATH_IN_EXAMPLES))
-    print(f'Case：{mod.CASE_NAME}（保存开关 SAVE_ENABLED={mod.SAVE_ENABLED}）')
     try:
+        base = patrol_core.load_json(os.path.join(BACKEND, 'page_patrol', mod.JSON_PATH_IN_EXAMPLES))
+        print(f'Case：{mod.CASE_NAME}（保存开关 SAVE_ENABLED={mod.SAVE_ENABLED}）')
         data = mod.build(base, order_type=order_type, chained=chained) if hasattr(mod, 'resolve_nickname') else mod.build(base)
-    except ValueError as e:
-        print(f'❌ {e}')
+        post = None
+        watch = getattr(mod, 'RESPONSE_WATCH', None)
+        if getattr(mod, 'SAVE_ENABLED', False) and hasattr(mod, 'make_post_check'):
+            nickname, expect_type = mod.expected(order_type=order_type, chained=chained)
+            post = mod.make_post_check(data, nickname, expect_type)
+    except Exception as exc:  # noqa: BLE001 - 配置/准备阶段失败也通知 case
+        print(f'❌ Case 准备失败：{exc}')
+        _notify_case_failure(mod, exc, locals().get('data'))
         return 1
-    post = None
-    watch = getattr(mod, 'RESPONSE_WATCH', None)
-    if getattr(mod, 'SAVE_ENABLED', False) and hasattr(mod, 'make_post_check'):
-        nickname, expect_type = mod.expected(order_type=order_type, chained=chained)
-        post = mod.make_post_check(data, nickname, expect_type)
-    code, rep = _run_data(data, dry_run, upload, headless, post_check=post, response_watch=watch)
-    # 执行成功（含最终校验通过）后，交由 case 自身回调处理成功产物，例如写入共享缓存。
-    if code == 0 and rep and not dry_run and hasattr(mod, 'on_success'):
-        mod.on_success(rep['marker'], data)
-        print(f'✅ Case 成功回调完成：{mod.CASE_NAME}')
+
+    # 用例可声明默认上传文件；显式 --upload 参数优先。
+    upload = upload or getattr(mod, 'UPLOAD_FILE_PATH', '')
+    wait_seconds = max(0, int(getattr(mod, 'WAIT_BEFORE_BROWSER_CLOSE_SECONDS', 0) or 0))
+    code, rep = _run_data(
+        data, dry_run, upload, headless, post_check=post, response_watch=watch,
+        wait_before_browser_close_seconds=wait_seconds,
+    )
+    if code == 0 and rep and not dry_run:
+        # 成功回调完成后 run_case 才返回；测试套收到返回码后才能启动下一项。
+        callback = getattr(mod, 'on_success', None)
+        if callable(callback):
+            try:
+                callback(rep['marker'], data)
+                print(f'✅ Case 成功回调完成：{mod.CASE_NAME}')
+            except Exception as exc:  # noqa: BLE001 - 回调失败时测试套必须停止
+                print(f'❌ Case 成功回调异常：{exc}')
+                _notify_case_failure(mod, exc, data)
+                return 1
+    elif code != 0:
+        reason = (rep or {}).get('error') or '执行计划校验失败或未生成执行报告'
+        _notify_case_failure(mod, reason, data)
     return code
 
 
@@ -144,7 +189,27 @@ def _all_case_files():
 
 
 def cmd_case(args):
-    """执行 page_patrol/cases 下的 case：--case 指定单个；不加参数则全部执行（不调用 AI）。"""
+    """执行单个 case、配置的测试套，或全部独立 case（不调用 AI）。"""
+    if args.case and args.suite:
+        print('❌ --case 和 --suite 不能同时指定')
+        return 2
+    if args.suite:
+        case_files = TEST_SUITES.get(args.suite)
+        if case_files is None:
+            print(f'❌ 未知测试套「{args.suite}」；可选测试套：' + '、'.join(TEST_SUITES))
+            return 2
+        print(f'测试套：{args.suite}（按配置顺序执行 {len(case_files)} 个 case）')
+        failed = []
+        for case_file in case_files:
+            print(f'\n===== {case_file} =====')
+            code = run_case(case_file, dry_run=args.dry_run, upload=args.upload, headless=args.no_window,
+                            order_type=args.order_type, order_id=args.order_id)
+            if code != 0:
+                failed.append(case_file)
+                print(f'⏹ 测试套在 {case_file} 失败，后续 case 不再执行（前置数据可能未生成）')
+                break
+        print('\n测试套结果：' + ('全部通过 ✅' if not failed else '失败 ❌：' + '、'.join(failed)))
+        return 1 if failed else 0
     if args.case:
         return run_case(args.case, dry_run=args.dry_run, upload=args.upload, headless=args.no_window,
                         order_type=args.order_type, order_id=args.order_id)
@@ -260,6 +325,7 @@ def main():
 
     # 执行 case 的参数直接放在顶层：page_patrol_task.py --case X.py [--order_type koc] [--no-window]
     ap.add_argument('--case', default='', help='case 文件名，如 达人管理-达人列表-创建订单.py；不填则全部执行 case（需要配合下面参数时才会用到）')
+    ap.add_argument('--suite', default='', help='测试套名称，按 task_file 中 TEST_SUITES 配置顺序执行')
     ap.add_argument('--dry-run', action='store_true', help='只检查计划，不打开浏览器')
     ap.add_argument('--upload', default='', help='上传文件路径（默认 runner 配置）')
     ap.add_argument('--no-window', action='store_true', help='不显示浏览器窗口运行（默认显示）')
@@ -305,7 +371,7 @@ def main():
     args = ap.parse_args()
     if args.cmd:
         return args.func(args)
-    if args.case:
+    if args.case or args.suite:
         return cmd_case(args)
     ap.print_help()
     return 2

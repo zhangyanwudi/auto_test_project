@@ -148,7 +148,8 @@ def _parse_body(req_text, resp_text):
     return entry
 
 
-def execute(data, upload_path=None, headless=False, post_check=None, response_watch=None, on_step=None):
+def execute(data, upload_path=None, headless=False, post_check=None, response_watch=None, on_step=None,
+            wait_before_close_seconds=0):
     """按 JSON 回放。返回 {'ok', 'marker', 'error', 'screenshot'}。
 
     response_watch: {键名: URL 片段}，命中后记录该响应，解析好的 JSON 作为第二个参数传给
@@ -269,6 +270,13 @@ def execute(data, upload_path=None, headless=False, post_check=None, response_wa
         except Exception as e:  # noqa: BLE001
             return {'ok': False, 'marker': marker, 'error': f'异常：{e}', 'screenshot': _shot(page, marker)}
         finally:
+            wait_seconds = max(0, int(wait_before_close_seconds or 0))
+            if page is not None and wait_seconds:
+                print(f'⏳ 操作已结束，浏览器保持打开 {wait_seconds} 秒供确认')
+                try:
+                    page.wait_for_timeout(wait_seconds * 1000)
+                except Exception:  # noqa: BLE001 - 页面若已关闭，继续清理浏览器资源
+                    pass
             context.close()
             browser.close()
 

@@ -283,6 +283,18 @@ _CASES = [
         "func": lambda api: api.get_media_video_list_data(material_types=["MATRIX","OFFICIAL"]),
         "check": _check_list_has_data_by_none,
     },
+    {
+        "name": "获取达人合作-活动信息",
+        "test_only":True,
+        "func": lambda api: api.get_cooperation_activity_options(),
+        "check": _check_list_has_data_by_none,
+    },
+    {
+        "name": "获取达人合作列表",
+        "test_only":True,
+        "func": lambda api: api.business_get_get_cooperation_list_data(),
+        "check": _check_list_has_data_by_none,
+    },
 ]
 
 

@@ -1,0 +1,268 @@
+{
+  "module": "达人管理",
+  "pages": {
+    "达人营销平台": {
+      "anchor": null,
+      "enter": {
+        "from": "首页",
+        "actions": []
+      },
+      "actions": [
+        {
+          "action": "wait",
+          "ms": 2000
+        }
+      ],
+      "verify": null,
+      "goals": [],
+      "children": [
+        "达人管理"
+      ]
+    },
+    "达人管理": {
+      "anchor": "达人库",
+      "enter": {
+        "from": "达人营销平台",
+        "actions": [
+          {
+            "action": "click",
+            "label": "达人管理"
+          }
+        ]
+      },
+      "actions": [],
+      "verify": null,
+      "goals": [
+        "达人管理"
+      ],
+      "children": [
+        "达人合作"
+      ]
+    },
+    "达人合作": {
+      "anchor": "当前活动",
+      "enter": {
+        "from": "达人管理",
+        "actions": [
+          {
+            "action": "click",
+            "label": "达人合作"
+          }
+        ]
+      },
+      "actions": [],
+      "verify": null,
+      "goals": [
+        "达人管理--达人合作"
+      ],
+      "children": [],
+      "operations": {
+        "订单提审": {
+          "kind": "write",
+          "inputs": [
+            "当前活动",
+            "达人昵称"
+          ],
+          "enter": [],
+          "data": {
+            "报价行": [
+              {
+                "社媒账号关键词": "tiktok",
+                "视频类型": "TT-Video-长线软植",
+                "月合作数量最小": "1",
+                "月合作数量最大": "10",
+                "单支价格": "10.01",
+                "合作年月": "",
+                "受众截图": "page_patrol/assets/受众截图示例.png"
+              },
+              {
+                "社媒账号关键词": "tiktok",
+                "视频类型": "TT-Video-长线软植",
+                "月合作数量最小": "1",
+                "月合作数量最大": "10",
+                "单支价格": "10.01",
+                "合作年月": "",
+                "受众截图": "page_patrol/assets/受众截图示例.png"
+              }
+            ],
+            "提审备注": "自动提审",
+            "确认合作备注": "自动-确认合作",
+            "确认合作图片": "page_patrol/assets/达人管理--达人合作--确认合作.png"
+          },
+          "steps": [
+            {
+              "action": "select",
+              "label": "当前活动",
+              "value": "${inputs.当前活动}"
+            },
+            {
+              "action": "wait",
+              "ms": 2000
+            },
+            {
+              "action": "click",
+              "label": "全部"
+            },
+            {
+              "action": "type",
+              "label": "达人昵称",
+              "value": "${inputs.达人昵称}"
+            },
+            {
+              "action": "click",
+              "label": "查询"
+            },
+            {
+              "action": "wait",
+              "ms": 1500
+            },
+            {
+              "action": "if_row_status",
+              "row_by": {
+                "column": "达人",
+                "value": "${inputs.达人昵称}"
+              },
+              "column": "合作状态",
+              "equals": "建联中",
+              "skip_if": "确认合作",
+              "steps": [
+                {
+                  "action": "click_row",
+                  "row": "${inputs.达人昵称}",
+                  "label": "确认合作"
+                },
+                {
+                  "action": "wait",
+                  "ms": 800
+                },
+                {
+                  "action": "type",
+                  "label": "填写备注（选填）",
+                  "value": "${data.确认合作备注}"
+                },
+                {
+                  "action": "upload",
+                  "label": "确认合作图片",
+                  "value": "${data.确认合作图片}"
+                },
+                {
+                  "action": "wait_upload",
+                  "timeout_ms": 60000
+                },
+                {
+                  "action": "click_css",
+                  "selector": ".arco-modal:visible button:has-text(\"确认\")"
+                },
+                {
+                  "action": "wait",
+                  "ms": 1500
+                }
+              ]
+            },
+            {
+              "action": "assert_row",
+              "row_by": {
+                "column": "达人",
+                "value": "${inputs.达人昵称}"
+              },
+              "column": "合作状态",
+              "equals": "确认合作"
+            },
+            {
+              "action": "click_row",
+              "row": "${inputs.达人昵称}",
+              "label": "创建订单"
+            },
+            {
+              "action": "wait",
+              "ms": 1500
+            },
+            {
+              "action": "type",
+              "label": "填写提审备注",
+              "value": "${data.提审备注}"
+            },
+            {
+              "action": "click",
+              "label": "子链"
+            },
+            {
+              "action": "click",
+              "label": "添加母链"
+            },
+            {
+              "action": "wait",
+              "ms": 1000
+            },
+            {
+              "action": "repeat",
+              "over": "报价行",
+              "steps": [
+                {
+                  "action": "table_select",
+                  "allow_cascader_trigger": true,
+                  "column": "社媒账号",
+                  "row": "${index}",
+                  "normalize_required_header": true,
+                  "value": "${item.社媒账号关键词}"
+                },
+                {
+                  "action": "table_select",
+                  "allow_cascader_trigger": true,
+                  "column": "视频类型",
+                  "row": "${index}",
+                  "normalize_required_header": true,
+                  "value": "${item.视频类型}"
+                },
+                {
+                  "action": "table_type",
+                  "column": "月合作数量",
+                  "row": "${index}",
+                  "input_index": 0,
+                  "normalize_required_header": true,
+                  "value": "${item.月合作数量最小}"
+                },
+                {
+                  "action": "table_type",
+                  "column": "月合作数量",
+                  "row": "${index}",
+                  "input_index": 1,
+                  "normalize_required_header": true,
+                  "value": "${item.月合作数量最大}"
+                },
+                {
+                  "action": "table_type",
+                  "column": "单支价格",
+                  "row": "${index}",
+                  "normalize_required_header": true,
+                  "value": "${item.单支价格}"
+                },
+                {
+                  "action": "table_select",
+                  "allow_cascader_trigger": true,
+                  "column": "合作年月",
+                  "row": "${index}",
+                  "normalize_required_header": true,
+                  "value": "${item.合作年月}"
+                },
+                {
+                  "action": "table_upload",
+                  "column": "受众截图",
+                  "row": "${index}",
+                  "normalize_required_header": true,
+                  "value": "${item.受众截图}"
+                }
+              ]
+            },
+            {
+              "action": "click_css",
+              "selector": "button:has-text(\"提交报价审核\")"
+            }
+          ],
+          "verify": "${inputs.达人昵称}",
+          "verify_row": null
+        }
+      }
+    }
+  }
+}

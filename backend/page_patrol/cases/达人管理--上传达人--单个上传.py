@@ -100,6 +100,11 @@ def on_success(marker, data):
     PersistBase(CACHE_NAME, persist_dir=CACHE_DIR).put(CACHE_KEY, payload)
 
 
+def on_failure(error, data=None):
+    """上传或完成校验失败时调用；不写入达人共享缓存。"""
+    print(f'❌ 上传达人 case 失败回调：{error}')
+
+
 # ── 可选的业务校验 ────────────────────────────────────────────────────
 # 未捕获到写入接口（探索/验证阶段未执行提交）。需要页面级断言时在此实现，
 # 并在 SAVE_ENABLED=True 后生效：

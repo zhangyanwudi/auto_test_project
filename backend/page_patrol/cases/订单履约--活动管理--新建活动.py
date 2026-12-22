@@ -47,3 +47,14 @@ def build(data, **inputs):
         op['verify'] = None
         op['verify_row'] = None
     return data
+
+
+def on_success(marker, data):
+    """活动保存并通过页面校验后调用；供测试套确认本 case 已完整结束。"""
+    activity_name = data['run']['inputs']['活动名称']
+    print(f'✅ 新建活动 case 成功回调：{activity_name}')
+
+
+def on_failure(error, data=None):
+    """活动创建或校验失败后调用；测试套收到失败状态后不会启动后续 case。"""
+    print(f'❌ 新建活动 case 失败回调：{error}')

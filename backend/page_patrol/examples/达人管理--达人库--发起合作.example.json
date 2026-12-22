@@ -1,0 +1,140 @@
+{
+  "module": "达人管理",
+  "pages": {
+    "达人营销平台": {
+      "anchor": null,
+      "enter": {
+        "from": "首页",
+        "actions": []
+      },
+      "actions": [
+        {
+          "action": "wait",
+          "ms": 2000
+        }
+      ],
+      "verify": null,
+      "goals": [],
+      "children": [
+        "达人管理"
+      ]
+    },
+    "达人管理": {
+      "anchor": "自定义筛选",
+      "enter": {
+        "from": "达人营销平台",
+        "actions": [
+          {
+            "action": "click",
+            "label": "达人管理"
+          }
+        ]
+      },
+      "actions": [],
+      "verify": null,
+      "goals": [
+        "达人管理"
+      ],
+      "children": [
+        "达人库"
+      ]
+    },
+    "达人库": {
+      "anchor": "达人昵称",
+      "enter": {
+        "from": "达人管理",
+        "actions": [
+          {
+            "action": "click",
+            "label": "达人库"
+          }
+        ]
+      },
+      "actions": [],
+      "verify": null,
+      "goals": [
+        "达人管理--达人库"
+      ],
+      "children": [],
+      "filters": {
+        "submit": {
+          "action": "click",
+          "label": "查询"
+        },
+        "reset": {
+          "action": "click",
+          "label": "重置"
+        },
+        "fields": {
+          "达人昵称": {
+            "action": "type",
+            "label": "达人昵称"
+          }
+        }
+      },
+      "operations": {
+        "发起合作": {
+          "kind": "write",
+          "inputs": [
+            "达人昵称"
+          ],
+          "enter": [],
+          "data": {
+            "活动": "Block Blast Lite",
+            "建联备注": "自动-建联备注",
+            "建联图片": "page_patrol/assets/达人管理--达人库--发起合作.png"
+          },
+          "steps": [
+            {
+              "action": "type",
+              "label": "达人昵称",
+              "value": "${inputs.达人昵称}"
+            },
+            {
+              "action": "click",
+              "label": "查询"
+            },
+            {
+              "action": "wait",
+              "ms": 1500
+            },
+            {
+              "action": "click_row",
+              "row": "${inputs.达人昵称}",
+              "label": "发起合作"
+            },
+            {
+              "action": "wait",
+              "ms": 800
+            },
+            {
+              "action": "select",
+              "label": "请选择活动",
+              "value": "${data.活动}"
+            },
+            {
+              "action": "type",
+              "label": "填写建联备注（选填）",
+              "value": "${data.建联备注}"
+            },
+            {
+              "action": "upload",
+              "label": "建联图片",
+              "value": "${data.建联图片}"
+            },
+            {
+              "action": "wait_upload",
+              "timeout_ms": 60000
+            },
+            {
+              "action": "click_css",
+              "selector": ".arco-modal:visible button:has-text(\"确定\")"
+            }
+          ],
+          "verify": "${inputs.达人昵称}",
+          "verify_row": null
+        }
+      }
+    }
+  }
+}

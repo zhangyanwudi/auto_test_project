@@ -21,9 +21,10 @@ import os
 import re
 import sys
 
-ACTION_NAMES = {'click', 'type', 'upload', 'select_first', 'press', 'scroll', 'wait', 'repeat', 'recognize', 'select', 'click_row', 'table_select', 'table_type', 'table_upload', 'click_css', 'pick_date', 'wait_filled'}
+ACTION_NAMES = {'click', 'type', 'upload', 'wait_upload', 'select_first', 'press', 'scroll', 'wait', 'repeat', 'recognize', 'select', 'click_row', 'assert_row', 'if_row_status', 'table_select', 'table_type', 'table_type_all', 'table_upload', 'click_css', 'pick_date', 'wait_filled'}
 ACTION_KEYS = {'action', 'label', 'value', 'text', 'key', 'direction', 'px', 'ms',
-               'over', 'steps', 'nth', 'except_last', 'timeout_ms', 'row', 'column', 'selector'}
+               'over', 'steps', 'nth', 'except_last', 'timeout_ms', 'row', 'column', 'selector',
+               'row_by', 'equals', 'exists', 'skip_if', 'normalize_required_header', 'allow_cascader_trigger', 'input_index'}
 DATA_REF = re.compile(r'\$\{data\.([^}]+)\}')
 PAGE_KEYS = {'anchor', 'enter', 'actions', 'verify', 'goals', 'children', 'filters', 'operations'}
 OP_KINDS = {'read', 'write', 'destructive'}
@@ -59,6 +60,19 @@ def _check_action(rep, where, a):
         _check_action_list(rep, f'{where}.steps', a.get('steps', []))
         if not a.get('steps'):
             rep.err(where, 'repeat 的 steps 不能为空')
+    if a.get('action') == 'assert_row':
+        row_by = a.get('row_by') or {}
+        if not row_by.get('column') or not row_by.get('value'):
+            rep.err(where, 'assert_row 必须通过 row_by.column 和 row_by.value 定位列表行')
+        if a.get('exists', True) is not False and (not a.get('column') or 'equals' not in a):
+            rep.err(where, 'assert_row 校验字段时必须声明 column 和 equals')
+    if a.get('action') == 'if_row_status':
+        row_by = a.get('row_by') or {}
+        if not row_by.get('column') or not row_by.get('value') or not a.get('column'):
+            rep.err(where, 'if_row_status 必须声明 row_by.column、row_by.value 和状态列 column')
+        if 'equals' not in a or 'skip_if' not in a or not a.get('steps'):
+            rep.err(where, 'if_row_status 必须声明 equals、skip_if 和非空 steps')
+        _check_action_list(rep, f'{where}.steps', a.get('steps', []))
 
 
 def _check_action_list(rep, where, items):

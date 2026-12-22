@@ -54,6 +54,12 @@ def _prepare_upload_file(template_path, unique_name=None):
     if not os.path.isfile(abs_template):
         return False, f'上传文件不存在：{abs_template}'
 
+    # 仅 Excel 模板需要检查/替换 {{user_name}}；PNG/JPG 等其它文件原样上传，
+    # 避免把截图交给 openpyxl 后报 InvalidFileException。
+    excel_exts = {'.xlsx', '.xlsm', '.xltx', '.xltm'}
+    if os.path.splitext(abs_template)[1].lower() not in excel_exts:
+        return True, abs_template
+
     wb = openpyxl.load_workbook(abs_template)
     try:
         has_var = any(

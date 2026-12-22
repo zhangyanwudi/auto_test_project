@@ -394,7 +394,7 @@ function onBlur() {
   white-space: pre-wrap;      /* 保留用户主动输入的换行 */
   overflow-wrap: break-word; /* 超长时在单词/字符边界自然换行，不硬切中文词 */
   word-break: normal;
-  max-width: 320px;          /* 限制标题最大宽度，避免无限撑开节点 */
+  max-width: 480px;          /* 加宽标题区域，减少长文本换行，同时避免节点无限撑开 */
   line-height: 1.4;
   flex-shrink: 0;
 }

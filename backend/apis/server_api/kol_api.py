@@ -895,6 +895,21 @@ class KolsysApi(KolEnum):
             return status, resp
         items = resp.get("data", {}).get("items", [])
         # logger.debug(json.dumps(items, indent=4))
+        if items:
+            # 存活动code
+            self._share.put_only(key="activity_code", value=items[0].get("value"))
+        return status, items
+
+    def business_get_get_cooperation_list_data(self,activity_code:str=None,count:int=10):
+        """获取达人合作列表"""
+        if activity_code is None:
+            activity_code= self._share.get_or_fetch(key="activity_code", fetcher=self.get_cooperation_activity_options,default="")
+        url=self.kol_url+f"/kol/api/cooperations/activity-overview?activity_code={activity_code}&page=1&page_size={count}"
+        status, resp = my_get(url, headers=self.headers)
+        if not status:
+            return status, resp
+        items = resp.get("data", {}).get("items", [])
+        # logger.debug(json.dumps(items, indent=4))
         return status, items
 
 if __name__ == "__main__":
@@ -911,9 +926,9 @@ if __name__ == "__main__":
     # user_email='zhangchunlan@hungrystudio.com'  # 春兰
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
     # user_email='songzhengyang@hungrystudio.com'
-    kolsys_api.get_user_token(user_email, is_set_cache=True,
+    kolsys_api.get_user_token(user_email, is_set_cache=False,
                               domains=[KolEnum.Domain.KOL_TEST])
-    kolsys_api.get_cooperation_activity_options()
+    kolsys_api.business_get_get_cooperation_list_data()
 
     # status,resp=kolsys_api.query_order_reviews_list_data_by_me()
     # from task_file.run_kol_activate_pro import _check_list_has_data

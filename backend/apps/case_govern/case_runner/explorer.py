@@ -678,17 +678,43 @@ def _wait_filled(page, label, nth=None, timeout_ms=20000):
     raise ExploreError(f'等待「{label}」识别结果超时（{timeout_ms}ms）')
 
 
-def _table_cell(page, column, row):
-    """定位表格中「列名 × 行号」的单元格。列名按表头文字前缀匹配（如「视频类型」匹配「视频类型*」）。"""
-    idx = page.evaluate("""(col) => {
-      const ths=[...document.querySelectorAll('thead th')].filter(e=>e.offsetParent);
-      return ths.findIndex(e=>e.innerText.trim().replace(/\\*$/,'').startsWith(col));
-    }""", column)
-    if idx < 0:
-        raise ExploreError(f'表格中找不到列「{column}」')
-    rows = page.locator('tbody tr >> visible=true')
-    if rows.count() <= int(row):
-        raise ExploreError(f'表格中没有第 {int(row) + 1} 行')
+def _table_header_matches(header, column, normalize_required_header=False):
+    """匹配表头；必填星号标准化只在 case 显式开启时生效。"""
+    if normalize_required_header:
+        clean = lambda text: re.sub(r'\s+', ' ', re.sub(r'[＊*]', '', str(text or ''))).strip()
+        return clean(header).startswith(clean(column))
+    # 保留原有行为：默认只剥离表头末尾的 ASCII 星号，不改变其它 case 的匹配规则。
+    return str(header or '').strip().removesuffix('*').startswith(column)
+
+
+def _table_cell(page, column, row, normalize_required_header=False):
+    """定位表格中「列名 × 行号」的单元格。"""
+    if normalize_required_header:
+        # 本case页面有达人详情表和提审表；仅在目标提审表内部配对表头与行，避免跨表索引错位。
+        tables = page.locator('.arco-table:visible')
+        matched = None
+        for i in range(tables.count()):
+            table = tables.nth(i)
+            headers = table.locator('thead th:visible').all_inner_texts()
+            idx = next((j for j, header in enumerate(headers)
+                        if _table_header_matches(header, column, True)), -1)
+            rows_in_table = table.locator('tbody tr:visible')
+            if idx >= 0 and rows_in_table.count() > int(row):
+                matched = (rows_in_table, idx)
+        if matched is None:
+            raise ExploreError(f'可见表格中找不到列「{column}」或第 {int(row) + 1} 行')
+        rows, idx = matched
+    else:
+        # 其它case保持原有全页表头/表格行匹配逻辑。
+        headers = page.evaluate("""() => [...document.querySelectorAll('thead th')]
+          .filter(e => e.offsetParent).map(e => e.innerText)""")
+        idx = next((i for i, header in enumerate(headers)
+                    if _table_header_matches(header, column, False)), -1)
+        if idx < 0:
+            raise ExploreError(f'表格中找不到列「{column}」')
+        rows = page.locator('tbody tr >> visible=true')
+        if rows.count() <= int(row):
+            raise ExploreError(f'表格中没有第 {int(row) + 1} 行')
     td = rows.nth(int(row)).locator('td').nth(idx)
     # 表格较宽时需横向滚动（如「合作年月」「受众截图」在右侧）：把目标单元格滚入可视区
     td.evaluate('el => el.scrollIntoView({block: "nearest", inline: "center"})')
@@ -696,14 +722,31 @@ def _table_cell(page, column, row):
     return td
 
 
-def _table_select(page, column, row, value):
+def _table_select(page, column, row, value, normalize_required_header=False, allow_cascader_trigger=False):
     """表格单元格内的下拉/级联/月份选择。value 用 / 分隔层级（如 Social_tiktok/TT-Video-强商单）。"""
-    cell = _table_cell(page, column, row)
-    # 触发器必须是可见的选择框（不能是隐藏的 input），打开后等待面板渲染
-    # 下拉/级联用 .arco-select-view；月份选择器（如「合作年月」）用 .arco-picker 的输入框
-    trigger = (_pick_visible(cell.locator('.arco-select-view'))
-               or _pick_visible(cell.locator('.arco-picker input'))
-               or cell.locator('.arco-select-view, .arco-picker input').first)
+    cell = _table_cell(page, column, row, normalize_required_header)
+    # 默认保持旧case的触发器选择逻辑；特定页面可显式支持 cascader/combobox。
+    if allow_cascader_trigger:
+        candidates = cell.locator(
+            '.arco-select-view, .arco-cascader-view, .arco-tree-select-view, '
+            '[role="combobox"], .arco-picker input, input'
+        )
+        trigger = _pick_visible(candidates)
+        if trigger is None:
+            # 该case的表格触发器以「请选择/请选择年」占位内容展示；直接点可见输入项即可展开选项。
+            trigger = _pick_visible(cell.get_by_placeholder('请选择'))
+        if trigger is None:
+            trigger = _pick_visible(cell.get_by_text(re.compile('请选择'), exact=False))
+        if trigger is None:
+            shown = ' '.join((cell.inner_text() or '').split())
+            raise ExploreError(
+                f'表格列「{column}」第 {int(row) + 1} 行找不到可见的下拉/日期输入项（单元格内容：{shown}）'
+            )
+    else:
+        # 下拉/级联用 .arco-select-view；月份选择器（如「合作年月」）用 .arco-picker 的输入框
+        trigger = (_pick_visible(cell.locator('.arco-select-view'))
+                   or _pick_visible(cell.locator('.arco-picker input'))
+                   or cell.locator('.arco-select-view, .arco-picker input').first)
     trigger.scroll_into_view_if_needed(timeout=5000)
     trigger.click(force=True, timeout=10000)
     page.wait_for_timeout(1500)
@@ -752,23 +795,40 @@ def _table_select(page, column, row, value):
     page.wait_for_timeout(300)
 
 
-def _table_type(page, column, row, value):
-    cell = _table_cell(page, column, row)
-    inp = cell.locator('input').first
-    inp.fill(str(value), timeout=10000)
+def _table_type(page, column, row, value, normalize_required_header=False, input_index=0):
+    cell = _table_cell(page, column, row, normalize_required_header)
+    inputs = cell.locator('input')
+    visible = [inputs.nth(i) for i in range(inputs.count()) if inputs.nth(i).is_visible()]
+    if input_index < 0 or input_index >= len(visible):
+        raise ExploreError(
+            f'表格列「{column}」第 {int(row) + 1} 行找不到第 {input_index + 1} 个可见输入框'
+        )
+    visible[input_index].fill(str(value), timeout=10000)
 
 
-def _table_upload(page, column, row, path):
+def _table_type_all(page, column, row, value, normalize_required_header=False):
+    """把同一表格单元格内所有可见输入框填成同一值（如月合作数量的最小/最大值）。"""
+    cell = _table_cell(page, column, row, normalize_required_header)
+    inputs = cell.locator('input')
+    targets = [inputs.nth(i) for i in range(inputs.count()) if inputs.nth(i).is_visible()]
+    if not targets:
+        raise ExploreError(f'表格列「{column}」第 {int(row) + 1} 行找不到可见输入框')
+    for inp in targets:
+        inp.fill(str(value), timeout=10000)
+
+
+def _table_upload(page, column, row, path, normalize_required_header=False):
     """表格内截图上传。受众截图是「粘贴上传」：单元格里的 copy-area textarea 接收 paste 事件，
     这里把本地图片以 paste 事件派发到该 textarea；没有粘贴区时退回到单元格内的 file 框。"""
     if not path:
         return
     import base64
-    cell = _table_cell(page, column, row)
-    # 已有截图（单元格内有图片）则不再上传，只有没有截图时才执行上传
-    if cell.locator('img').count() > 0:
-        srcs = cell.locator('img').evaluate_all("els => els.map(e => (e.getAttribute('src') || '').slice(0, 80))")
-        explore_logger.info('[页面巡检] 第{}行截图已存在，跳过上传，图片地址={}', int(row) + 1, srcs)
+    cell = _table_cell(page, column, row, normalize_required_header)
+    # 按当前行检查可见图片；该行已有受众截图时直接跳过，不会重复上传。
+    images = cell.locator('img:visible')
+    srcs = images.evaluate_all("els => els.map(e => e.currentSrc || e.getAttribute('src') || '').filter(Boolean)")
+    if srcs:
+        explore_logger.info('[页面巡检] 第{}行已存在受众截图，跳过上传，图片数量={}', int(row) + 1, len(srcs))
         return
     paste_area = cell.locator('textarea.copy-textarea, textarea').first
     if paste_area.count():
@@ -888,8 +948,14 @@ def _find_row_cells(snapshot, column, value):
     if column not in heads:
         raise ExploreError(f'列表表头缺少「{column}」（实际：{"、".join(heads) or "空"}）')
     idx = heads.index(column)
+    expected = ' '.join(str(value or '').split())
     for cells in snapshot.get('rows') or []:
-        if len(cells) > idx and cells[idx] == value:
+        if len(cells) <= idx:
+            continue
+        actual = ' '.join(str(cells[idx] or '').split())
+        # 达人主列可能同时显示昵称与达人 ID（换行展示），允许完整昵称作为单元格文本前缀。
+        # 头像缩写可能位于昵称之前，达人 ID 可能位于之后；按完整词边界匹配昵称。
+        if expected and re.search(r'(?<!\w)' + re.escape(expected) + r'(?![\w-])', actual):
             return cells
     return None
 
@@ -939,9 +1005,23 @@ def _assert_visible(page, label, timeout_ms=10000):
 
 
 def _click_row(page, row_text, label, timeout_ms=10000):
-    """列表行内点击：找到文字完全等于 row_text 的单元格，点击同一行内文字为 label 的按钮。"""
+    """列表行内点击：按表格行文本定位，再点击同一行内文字为 label 的按钮。"""
     if not row_text:
         raise ExploreError('click_row 缺少行标识（row）')
+    # 达人主列同时包含昵称和达人 ID 时，先在真实表格行内做包含匹配。
+    expected = ' '.join(str(row_text).split())
+    tables = page.locator('.arco-table:visible')
+    for table_idx in range(tables.count()):
+        rows = tables.nth(table_idx).locator('tbody tr:visible')
+        for row_idx in range(rows.count()):
+            row = rows.nth(row_idx)
+            actual = ' '.join((row.inner_text() or '').split())
+            if expected not in actual:
+                continue
+            button = row.get_by_text(label, exact=True)
+            if button.count() and button.first.is_visible():
+                button.first.click(timeout=10000)
+                return
     cells = page.locator(f'xpath=//*[normalize-space(.)="{row_text}" and not(*[normalize-space(.)="{row_text}"])]')
     waited = 0
     while waited < timeout_ms:
@@ -984,6 +1064,22 @@ def _placeholder_locator(scope, label):
     if loc.count() == 0:
         loc = scope.get_by_placeholder(label)
     return loc
+
+
+def _select_trigger_by_label(scope, label):
+    """下拉框没有 placeholder 时，用可见字段标签与最近的唯一 Arco select 关联定位。"""
+    labels = scope.get_by_text(label, exact=True)
+    for i in range(min(labels.count(), 20)):
+        label_loc = labels.nth(i)
+        if not label_loc.is_visible():
+            continue
+        for depth in range(1, 7):
+            container = label_loc.locator(f'xpath=ancestor::*[{depth}]')
+            selects = container.locator('.arco-select-view')
+            visible = [selects.nth(j) for j in range(selects.count()) if selects.nth(j).is_visible()]
+            if len(visible) == 1:
+                return visible[0]
+    return None
 
 
 def _field_in_modal(page, label):
@@ -1062,8 +1158,12 @@ def _select_option(page, label, value, nth=None):
     scope = modal.last if modal.count() else page
     loc = _placeholder_locator(scope, label)
     if loc.count() == 0:
-        raise ExploreError(f'弹窗中找不到下拉字段「{label}」')
-    target = loc.nth(int(nth)) if nth is not None else loc.first
+        trigger = _select_trigger_by_label(scope, label)
+        if trigger is None:
+            raise ExploreError(f'页面中找不到下拉字段「{label}」（未匹配到 placeholder 或标签关联的下拉框）')
+        target = trigger
+    else:
+        target = loc.nth(int(nth)) if nth is not None else loc.first
     if not target.is_visible():
         # 隐藏输入框（如默认值已选中）：读取所在选择框的显示文字，已是目标值则无需操作
         shown = target.locator('xpath=ancestor::*[contains(@class,"arco-select-view")][1]').inner_text(timeout=3000)
@@ -1124,6 +1224,42 @@ def _upload_file(page, upload_file_path):
     if loc.count() == 0:
         raise ExploreError('页面上没有文件上传框')
     loc.last.set_input_files(upload_file_path, timeout=10000)
+
+
+def _wait_upload_complete(page, timeout_ms=60000, stable_ms=3000):
+    """等待可见弹窗中的图片预览加载完成且上传进度消失。"""
+    import time as _time
+
+    deadline = _time.monotonic() + max(1, int(timeout_ms)) / 1000
+    stable_since = None
+    while _time.monotonic() < deadline:
+        state = page.evaluate("""() => {
+          const modals = [...document.querySelectorAll('.arco-modal')].filter(e => e.offsetParent);
+          const root = modals.length ? modals[modals.length - 1] : document;
+          const imgs = [...root.querySelectorAll('img')].filter(e => e.offsetParent);
+          const imageReady = imgs.some(e => e.complete && e.naturalWidth > 0);
+          const visible = [...root.querySelectorAll('[class], [aria-busy]')].filter(e => e.offsetParent);
+          const classOf = e => typeof e.className === 'string' ? e.className : '';
+          const pending = visible.some(e => e.getAttribute('aria-busy') === 'true' ||
+            /upload[^ ]*(ing|progress)|(?:loading|progress)[^ ]*upload/i.test(classOf(e)));
+          const failed = visible.some(e => /upload[^ ]*(error|fail)|(?:error|fail)[^ ]*upload/i.test(classOf(e))) ||
+            /上传失败|上传错误/.test(root.innerText || '');
+          const done = visible.some(e => /upload[^ ]*(done|success)|(?:done|success)[^ ]*upload/i.test(classOf(e)));
+          return {imageReady, pending, failed, done};
+        }""")
+        if state.get('failed'):
+            raise ExploreError('图片上传失败，检测到上传错误提示')
+        if state.get('imageReady') and not state.get('pending'):
+            if state.get('done'):
+                return
+            if stable_since is None:
+                stable_since = _time.monotonic()
+            elif (_time.monotonic() - stable_since) * 1000 >= stable_ms:
+                return
+        else:
+            stable_since = None
+        page.wait_for_timeout(250)
+    raise ExploreError(f'等待图片上传完成超时（{timeout_ms}ms）：未确认图片预览完成或上传进度结束')
 
 
 def _body_text(page):
@@ -1196,6 +1332,33 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
             if act == 'assert_row':
                 _assert_row(page, a, marker, inputs)
                 continue
+            if act == 'if_row_status':
+                row_by = a.get('row_by') or {}
+                key_col = nc.fill_values(row_by.get('column') or '', marker, inputs)
+                key_val = nc.fill_values(row_by.get('value') or '', marker, inputs)
+                snapshot = _table_snapshot(page, key_val)
+                cells = _find_row_cells(snapshot, key_col, key_val)
+                if cells is None:
+                    raise ExploreError(f'条件操作找不到「{key_col}」为「{key_val}」的记录')
+                status_col = nc.fill_values(a.get('column') or '', marker, inputs)
+                if status_col not in snapshot.get('heads', []):
+                    raise ExploreError(f'条件操作列表缺少状态列「{status_col}」')
+                status = cells[snapshot['heads'].index(status_col)]
+                expected_status = nc.fill_values(a.get('equals') or '', marker, inputs)
+                skip_status = nc.fill_values(a.get('skip_if') or '', marker, inputs)
+                if status == expected_status:
+                    replay_actions(
+                        page, a.get('steps') or [], marker, upload_file_path, inputs,
+                        where=f'{where}状态「{status}」：', ctx=ctx, run_ctx=run_ctx,
+                    )
+                elif status == skip_status:
+                    print(f'ℹ️ 行「{key_val}」状态已是「{status}」，跳过状态变更步骤')
+                else:
+                    raise ExploreError(
+                        f'行「{key_val}」的「{status_col}」为「{status}」，'
+                        f'仅支持「{expected_status}」或「{skip_status}」'
+                    )
+                continue
             if act == 'hover':
                 _hover_by_label(page, _sub_ctx(a.get('label') or '', ctx))
                 continue
@@ -1223,13 +1386,22 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
                                nc.fill_values(value, marker, inputs), nth=nth)
             elif act == 'table_select':
                 _table_select(page, _sub_ctx(a.get('column') or '', ctx), _sub_ctx(a.get('row', 0), ctx),
-                              nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs))
+                              nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs),
+                              normalize_required_header=bool(a.get('normalize_required_header')),
+                              allow_cascader_trigger=bool(a.get('allow_cascader_trigger')))
             elif act == 'table_type':
                 _table_type(page, _sub_ctx(a.get('column') or '', ctx), _sub_ctx(a.get('row', 0), ctx),
-                            nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs))
+                            nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs),
+                            normalize_required_header=bool(a.get('normalize_required_header')),
+                            input_index=int(a.get('input_index', 0)))
+            elif act == 'table_type_all':
+                _table_type_all(page, _sub_ctx(a.get('column') or '', ctx), _sub_ctx(a.get('row', 0), ctx),
+                                nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs),
+                                normalize_required_header=bool(a.get('normalize_required_header')))
             elif act == 'table_upload':
                 _table_upload(page, _sub_ctx(a.get('column') or '', ctx), _sub_ctx(a.get('row', 0), ctx),
-                              _abs_asset(_sub_ctx(a.get('value') or '', ctx)))
+                              _abs_asset(_sub_ctx(a.get('value') or '', ctx)),
+                              normalize_required_header=bool(a.get('normalize_required_header')))
             elif act == 'click_css':
                 _click_css(page, a.get('selector') or '')
             elif act == 'click_row':
@@ -1252,6 +1424,8 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
                                nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs), nth=nth)
             elif act == 'upload':
                 _upload_file(page, upload_file_path)
+            elif act == 'wait_upload':
+                _wait_upload_complete(page, timeout_ms=int(a.get('timeout_ms') or 60000))
             elif act == 'select_first':
                 _select_first_by_label(page, a.get('label') or '')
             elif act == 'scroll':
@@ -1330,7 +1504,8 @@ def replay_page(page, name, pg, marker, upload_file_path=None):
     anchor = pg.get('anchor')
     where = f'页面「{name}」'
     enter = (pg.get('enter') or {}).get('actions') or []
-    if enter and not (anchor and anchor in _body_text(page)):
+    # 导航动作必须逐次执行；不能因通用 anchor 已在旧页面出现就跳过导航（例如「达人昵称」）。
+    if enter:
         replay_actions(page, enter, marker, upload_file_path, where=where + ' 进入：')
     if anchor and anchor not in _body_text(page):
         raise ExploreError(f'{where}进入后页面未出现识别文字「{anchor}」')

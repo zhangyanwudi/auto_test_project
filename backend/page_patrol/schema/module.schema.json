@@ -33,6 +33,7 @@
             "click",
             "type",
             "upload",
+            "wait_upload",
             "select_first",
             "press",
             "scroll",
@@ -41,8 +42,11 @@
             "recognize",
             "select",
             "click_row",
+            "assert_row",
+            "if_row_status",
             "table_select",
             "table_type",
+            "table_type_all",
             "table_upload",
             "click_css"
           ]
@@ -113,6 +117,41 @@
         "selector": {
           "type": "string",
           "description": "click_css：CSS 选择器"
+        },
+        "row_by": {
+          "type": "object",
+          "description": "assert_row：定位要校验的表格行",
+          "required": ["column", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "column": {"type": "string"},
+            "value": {"type": "string"}
+          }
+        },
+        "equals": {
+          "type": "string",
+          "description": "assert_row / if_row_status：期望的单元格状态"
+        },
+        "skip_if": {
+          "type": "string",
+          "description": "if_row_status：状态已经是该值时跳过条件步骤"
+        },
+        "exists": {
+          "type": "boolean",
+          "description": "assert_row：是否要求行存在"
+        },
+        "normalize_required_header": {
+          "type": "boolean",
+          "description": "表格动作：显式启用时忽略表头前缀或后缀的必填星号"
+        },
+        "allow_cascader_trigger": {
+          "type": "boolean",
+          "description": "table_select：显式启用时支持 cascader 和 ARIA combobox 触发器"
+        },
+        "input_index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "table_type：单元格内多个输入框的索引（0 起）"
         }
       },
       "additionalProperties": false
