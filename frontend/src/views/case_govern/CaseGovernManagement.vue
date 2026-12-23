@@ -42,7 +42,7 @@
             <el-empty description="无匹配用例" :image-size="56" />
           </template>
           <el-table-column prop="id" label="ID" width="70" />
-          <el-table-column prop="case_name" label="用例名称" :width="colWidth('case_name', '用例名称', 120, 400)" show-overflow-tooltip />
+          <el-table-column prop="case_name" label="用例名称" width="320" show-overflow-tooltip />
           <el-table-column prop="module" label="模块" :width="colWidth('module', '模块', 100, 300)" show-overflow-tooltip />
           <el-table-column label="优先级" width="90">
             <template #default="{ row }">
@@ -270,7 +270,8 @@ const moduleCascaderOptions = Object.entries(moduleConfig).map(([group, children
   children: (children || []).map((sub) => ({ value: sub, label: sub })),
 }))
 
-const showEmptyHint = computed(() => !loading.value && list.value.length === 0)
+// 仅在用例库整体为空时展示引导空态；搜索无结果时保留工具栏和列表区域。
+const showEmptyHint = computed(() => !loading.value && !keyword.value.trim() && total.value === 0)
 
 /** 拆分创建人字符串为去空名单（支持中英文逗号/分号分隔，与后端一致） */
 function splitCreators(raw) {

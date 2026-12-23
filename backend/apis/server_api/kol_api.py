@@ -911,13 +911,14 @@ class KolsysApi(KolEnum):
         items = resp.get("data", {}).get("items", [])
         # logger.debug(json.dumps(items, indent=4))
         if items:
-            # 存活动code
+            # 存合作id
             self._share.put_only(key="cooperation_id", value=items[0].get("id"))
         return status, items
 
 
     def business_get_cooperation_detail(self,cooperation_id:int=None):
         """获取达人合作详情"""
+        # 重新获取合作id
         if cooperation_id is None:
             cooperation_id=self._share.get_or_fetch(key="cooperation_id", fetcher=self.business_get_cooperation_list_data,default="")
         url=self.kol_url+f"/kol/api/cooperations/detail?cooperation_id={cooperation_id}"
@@ -927,6 +928,7 @@ class KolsysApi(KolEnum):
         data = resp.get("data", {})
         # logger.debug(json.dumps(data, indent=4))
         return status, data
+
 
 if __name__ == "__main__":
     kolsys_api = KolsysApi(is_debug=True)
@@ -941,8 +943,8 @@ if __name__ == "__main__":
     # user_email='liyajun@hungrystudio.com'     # 队长
     # user_email='zhangchunlan@hungrystudio.com'  # 春兰
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
-    # user_email='songzhengyang@hungrystudio.com'
-    kolsys_api.get_user_token(user_email, is_set_cache=False,
+    # user_email='yangliu@hungrystudio.com'
+    kolsys_api.get_user_token(user_email, is_set_cache=True,
                               domains=[KolEnum.Domain.KOL_TEST])
     kolsys_api.business_get_cooperation_detail()
 
