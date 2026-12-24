@@ -135,7 +135,8 @@ _CASES = [
     },
     {
         "name": "获取hashtag-多关键词列表",
-        "func": lambda api: api.query_kilsys_hashtag_list_data(count=10, keyword_type=KolEnum.KeyWordType.COMPOUND.value),
+        "func": lambda api: api.query_kilsys_hashtag_list_data(count=10,
+                                                               keyword_type=KolEnum.KeyWordType.COMPOUND.value),
         "check": _check_list_has_data,
     },
     {
@@ -155,12 +156,14 @@ _CASES = [
     },
     {
         "name": "获取数据分析列表数据-达人库圈选",
-        "func": lambda api: api.query_data_analysis_by_daren_select(task_source=KolEnum.TaskSource.Selected.value, count=10),
+        "func": lambda api: api.query_data_analysis_by_daren_select(task_source=KolEnum.TaskSource.Selected.value,
+                                                                    count=10),
         "check": _check_list_has_data_by_none,
     },
     {
         "name": "获取数据分析列表数据-邮件直发",
-        "func": lambda api: api.query_data_analysis_by_daren_select(task_source=KolEnum.TaskSource.Direct.value, count=10),
+        "func": lambda api: api.query_data_analysis_by_daren_select(task_source=KolEnum.TaskSource.Direct.value,
+                                                                    count=10),
         "check": _check_list_has_data_by_none,
     },
     {
@@ -264,6 +267,11 @@ _CASES = [
         "check": _check_list_has_data,
     },
     {
+        "name": "投流管理--获取配置--产品",
+        "func": lambda api: api.get_adplatform_api_configs_list_data(type='product'),
+        "check": _check_list_has_data,
+    },
+    {
         "name": "数据管理--数据维护--拓展补数",
         "func": lambda api: api.get_expand_backfill_list_data(),
         "check": _check_list_has_data,
@@ -280,23 +288,119 @@ _CASES = [
     },
     {
         "name": "社媒管理--视频管理--矩阵号、官号视频",
-        "func": lambda api: api.get_media_video_list_data(material_types=["MATRIX","OFFICIAL"]),
+        "func": lambda api: api.get_media_video_list_data(material_types=["MATRIX", "OFFICIAL"]),
         "check": _check_list_has_data_by_none,
     },
     {
-        "name": "获取达人合作-活动信息",
+        "name": "达人合作--获取达人合作-活动信息",
         "func": lambda api: api.get_cooperation_activity_options(),
         "check": _check_list_has_data,
     },
     {
-        "name": "获取达人合作列表",
+        "name": "达人合作--获取达人合作列表",
         "func": lambda api: api.business_get_cooperation_list_data(),
         "check": _check_list_has_data_by_none,
     },
     {
-        "name": "获取达人合作详情",
+        "name": "达人合作--获取达人合作详情",
         "func": lambda api: api.business_get_cooperation_detail(),
         "check": _check_list_has_data_by_none,
+    },
+    {
+        "name": "投流管理--投放监测--YTB-广告账户",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ACCOUNTS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.YouTuBe.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--YTB-广告系列",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.CAMPAIGNS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.YouTuBe.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--YTB-广告组",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.YouTuBe.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--YTB-广告",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.YouTuBe.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--TT-广告账户",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ACCOUNTS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.TikTok.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--TT-广告系列",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.CAMPAIGNS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.TikTok.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--TT-广告组",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.TikTok.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--TT-广告",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.TikTok.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--IG-广告账户",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ACCOUNTS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.IG.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--IG-广告系列",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.CAMPAIGNS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.IG.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--IG-广告组",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.IG.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--IG-广告",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.IG.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--VK-广告账户",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ACCOUNTS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.VkVideo.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--VK-广告系列",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.CAMPAIGNS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.VkVideo.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--VK-广告组",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.VkVideo.value),
+        "check": _check_list_has_data,
+    },
+    {
+        "name": "投流管理--投放监测--VK-广告",
+        "func": lambda api: api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADGROUPS.value,
+                                                      media_platform=KolEnum.AdPlatformMedia.VkVideo.value),
+        "check": _check_list_has_data,
     },
 ]
 

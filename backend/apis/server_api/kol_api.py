@@ -62,15 +62,26 @@ class KolEnum:
         Selected = "selected"  # 达人圈选
         Direct = "direct"  # 邮箱直联
 
-    class Platform(str, Enum):
-        """线索-平台"""
+    class LeadPlatformMedia(str, Enum):
+        """线索-媒体平台"""
         YouTuBe = "youtube"
         TikTok = "TikTok"
         VkVideo = "vkvideo"
 
-    class Country(str, Enum):
-        """国家"""
-        RU = 'RU'
+    class AdPlatformMedia(str, Enum):
+        """投流--媒体平台"""
+        YouTuBe = "Youtube"
+        TikTok = "TikTok"
+        VkVideo = "VK"
+        IG='Instagram'
+
+    class AdPlatformLevel(str, Enum):
+        """广告层级"""
+        ACCOUNTS='accounts'
+        CAMPAIGNS='campaigns'
+        ADGROUPS='adgroups'
+        ADS='ads'
+
 
 
 class KolsysApi(KolEnum):
@@ -834,6 +845,7 @@ class KolsysApi(KolEnum):
         获取投流配置数据
         type        country--国家     media_platform--媒体平台      experiment_level--实验级别
         submit_status--创建状态     delivery_status--投放状态       experiment_category--实验分类
+        product--产品列表
         """
         url = self.kol_delivery_url + "/delivery/api/configs/list"
         params = {"type": type}
@@ -926,9 +938,28 @@ class KolsysApi(KolEnum):
         if not status:
             return status, resp
         data = resp.get("data", {})
-        # logger.debug(json.dumps(data, indent=4))
+        logger.debug(json.dumps(data, indent=4))
         return status, data
 
+    def get_adplatform_launch(self,ad_platforml_level:str,media_platform:str,date_start:str=None,date_end:str=None,count:int=10):
+        """
+        投流管理--投放监测
+        :param  ad_platforml_level:      广告层级        AdPlatformLevel
+        :param  media_platform      投流媒体
+        :param  date_start      开始时间
+        :param  date_end      结束时间
+        """
+        if date_start is None:
+            date_start=get_before_date(days=0,template="Ymd")
+        if date_end is None:
+            date_end=get_before_date(days=0,template="Ymd")
+        url=self.kol_delivery_url+f"/delivery/api/media-platforms/{ad_platforml_level}/list?media_platform={media_platform}&date_start={date_start}&date_end={date_end}&sort_order=desc&page=1&page_size={count}"
+        status, resp = my_get(url, headers=self.headers)
+        if not status:
+            return status, resp
+        data_list = resp.get("data", {}).get("list", [])
+        # logger.info(json.dumps(data_list, indent=4))
+        return status, data_list
 
 if __name__ == "__main__":
     kolsys_api = KolsysApi(is_debug=True)
@@ -944,11 +975,10 @@ if __name__ == "__main__":
     # user_email='zhangchunlan@hungrystudio.com'  # 春兰
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
     # user_email='yangliu@hungrystudio.com'
-    kolsys_api.get_user_token(user_email, is_set_cache=True,
-                              domains=[KolEnum.Domain.KOL_TEST])
-    kolsys_api.business_get_cooperation_detail()
-
+    kolsys_api.get_user_token(user_email, is_set_cache=False,
+                              domains=[KolEnum.Domain.KOL_TEST.value])
+    kolsys_api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADS.value,media_platform=KolEnum.AdPlatformMedia.IG.value)
     # status,resp=kolsys_api.query_order_reviews_list_data_by_me()
-    # from task_file.run_kol_activate_pro import _check_list_has_data
+    # from config.cases_kol_activate import _check_list_has_data
     # print(_check_list_has_data(status,resp))
 
