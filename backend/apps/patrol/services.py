@@ -1613,10 +1613,14 @@ def generate_case(session_id, creator=''):
     return case
 
 
-def run_case(case_key, suite_id='', headless=True):
+def run_case(case_key, suite_id='', headless=True, confirm_effects=False):
     """从 page_patrol/cases 文件加载并执行单条用例，结果写入文件。"""
-    if file_store.get_case(case_key) is None:
+    resolved = file_store.resolve_case(case_key)
+    if resolved is None:
         raise ValueError('用例文件不存在')
+    _case, mod = resolved
+    if getattr(mod, 'SAVE_ENABLED', False) and not confirm_effects:
+        raise ValueError('该用例会产生真实业务变更，需先确认后执行')
     job_id = new_job('run', case_id=0)
     _spawn(_run_case_worker, job_id, case_key, suite_id, headless)
     return job_id
@@ -1642,15 +1646,29 @@ def _execute_module_case(case, job_id, headless=True):
 
     path = _case_script_path(case.name)
     if path is None:
-        return False, f'未找到 case 脚本：cases/{case.name}.py', [], ''
+        return False, f'未找到 case 脚本：cases/{case.name}.py', [], '', ''
     spec = importlib.util.spec_from_file_location(f'patrol_case_{case.id}', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 
     if hasattr(mod, 'run_review'):
         emit(job_id, {'type': 'stage', 'text': '按审核流程执行（自定义脚本）'})
-        code, message = patrol_core.run_review_case(mod, headless=headless)
-        return code == 0, message, [], '', ''
+        events = []
+        seq = {'v': 0}
+
+        def on_step(step):
+            seq['v'] += 1
+            item = {
+                'seq': seq['v'], 'text': step.get('text') or '',
+                'status': step.get('status') or ('ok' if step.get('ok') else 'failed'),
+                'detail': step.get('detail') or '',
+            }
+            events.append(item)
+            emit(job_id, {'type': 'step', **item})
+
+        code, message, events, screenshot = patrol_core.run_review_case(
+            mod, headless=headless, on_step=on_step, return_details=True)
+        return code == 0, message, events, '', screenshot
 
     json_path = getattr(mod, 'JSON_PATH_IN_EXAMPLES', '')
     if not json_path:
@@ -1659,7 +1677,7 @@ def _execute_module_case(case, job_id, headless=True):
     data = mod.build(base)
     plan_lines, errors = patrol_core.validate(data)
     if errors:
-        return False, '校验失败：' + '；'.join(errors), [], ''
+        return False, '校验失败：' + '；'.join(errors), [], '', ''
 
     # 与 CLI 一致：带接口监听与提交后业务校验（脚本未实现时为空）
     watch = getattr(mod, 'RESPONSE_WATCH', None)
@@ -1669,7 +1687,7 @@ def _execute_module_case(case, job_id, headless=True):
             nickname, expect_type = mod.expected()
             post = mod.make_post_check(data, nickname, expect_type)
         except ValueError as e:
-            return False, f'业务校验初始化失败：{e}', plan_lines, ''
+            return False, f'业务校验初始化失败：{e}', plan_lines, '', ''
     if watch:
         emit(job_id, {'type': 'stage', 'text': '已启用接口监听：' + '、'.join(watch)})
 
@@ -1689,7 +1707,11 @@ def _execute_module_case(case, job_id, headless=True):
         events.append(item)
         emit(job_id, {'type': 'step', **item})
 
-    rep = patrol_core.execute(data, headless=headless, post_check=post, response_watch=watch, on_step=on_step)
+    upload_path = getattr(mod, 'UPLOAD_FILE_PATH', '')
+    rep = patrol_core.execute(
+        data, upload_path=upload_path, headless=headless, post_check=post,
+        response_watch=watch, on_step=on_step,
+    )
     marker = rep.get('marker') or ''
     if rep['ok'] and hasattr(mod, 'on_success'):
         try:
@@ -1738,7 +1760,14 @@ def _run_case_worker(job_id, case_key, suite_id='', headless=True):
     if not precheck(job_id, _project_of_case(case), headless=headless):
         return
     started = time.time()
-    ok, message, events, _marker, screenshot = _execute_module_case(case, job_id, headless)
+    try:
+        ok, message, events, _marker, screenshot = _execute_module_case(case, job_id, headless)
+    except Exception as exc:  # noqa: BLE001 - 脚本导入/执行异常也要落成失败报告
+        ok, message, events, screenshot = False, f'用例执行异常：{exc}', [], ''
+    if not ok and not any(isinstance(item, dict) and item.get('status') == 'failed' for item in events):
+        failed_step = {'seq': len(events) + 1, 'text': '执行失败', 'status': 'failed', 'detail': message}
+        events.append(failed_step)
+        emit(job_id, {'type': 'step', **failed_step})
     duration = int((time.time() - started) * 1000)
     status = 'passed' if ok else 'failed'
     row = {
@@ -1945,9 +1974,18 @@ def save_suite_items(suite, case_keys):
     file_store.save_suite(suite)
 
 
-def run_suite(suite_id, headless=True):
-    if file_store.get_suite(suite_id) is None:
+def run_suite(suite_id, headless=True, confirm_effects=False):
+    suite = file_store.get_suite(suite_id)
+    if suite is None:
         raise ValueError('测试套不存在')
+    requires_confirmation = False
+    for key in suite.get('case_keys') or []:
+        resolved = file_store.resolve_case(str(key))
+        if resolved and getattr(resolved[1], 'SAVE_ENABLED', False):
+            requires_confirmation = True
+            break
+    if requires_confirmation and not confirm_effects:
+        raise ValueError('该测试套包含会产生真实业务变更的用例，需先确认后执行')
     job_id = new_job('suite')
     _spawn(_run_suite_worker, job_id, suite_id, headless)
     return job_id
@@ -1966,7 +2004,14 @@ def _run_suite_worker(job_id, suite_id, headless=True):
         emit(job_id, {'type': 'suite-case-start', 'case_key': key,
                       'name': case.name, 'order': item['sort_order'] + 1})
         started = time.time()
-        ok, message, events, _marker, screenshot = _execute_module_case(case, job_id, headless)
+        try:
+            ok, message, events, _marker, screenshot = _execute_module_case(case, job_id, headless)
+        except Exception as exc:  # noqa: BLE001 - 继续遵守测试套失败策略并保存失败详情
+            ok, message, events, screenshot = False, f'用例执行异常：{exc}', [], ''
+        if not ok and not any(isinstance(step, dict) and step.get('status') == 'failed' for step in events):
+            failed_step = {'seq': len(events) + 1, 'text': '执行失败', 'status': 'failed', 'detail': message}
+            events.append(failed_step)
+            emit(job_id, {'type': 'step', **failed_step})
         duration = int((time.time() - started) * 1000)
         status = 'passed' if ok else 'failed'
         file_store.append_run(key, {

@@ -291,3 +291,76 @@ def _shot(page, marker):
         return path
     except Exception:  # noqa: BLE001
         return None
+
+
+def run_review_case(mod, headless=False, order_id=None, on_step=None, return_details=False):
+    """运行自定义审核case：新建无痕浏览器，导航到审核后台后调用 mod.run_review。"""
+    from playwright.sync_api import sync_playwright
+    from apps.case_govern.case_runner.explorer import _click_by_label
+    from apps.case_govern.case_runner.runner import (
+        DEFAULT_START_URL, _gen_unique_name, _inject_explore_login,
+    )
+
+    oid = str(order_id or mod.resolve_order_id()).strip()
+    marker = _gen_unique_name()
+    events = []
+    current_step = {'text': '启动审核流程'}
+
+    def record(text, status='ok', detail=''):
+        # 用例回调可能传入完整步骤对象；存储时只保留其文字和状态字段，避免把对象渲染成 JSON。
+        if isinstance(text, dict):
+            detail = text.get('detail') or detail
+            status = text.get('status') or status
+            text = text.get('text') or ''
+        item = {'seq': len(events) + 1, 'text': str(text or ''), 'status': status, 'detail': detail}
+        events.append(item)
+        if on_step:
+            on_step(item)
+
+    def result(code, message, screenshot=None):
+        if return_details:
+            return code, message, events, screenshot or ''
+        return code, message
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=headless,
+            args=[] if headless else ['--start-maximized'],
+        )
+        context = browser.new_context(no_viewport=not headless)
+        page = None
+        try:
+            _inject_explore_login(context, DEFAULT_START_URL)
+            page = context.new_page()
+            current_step['text'] = '打开巡检起始页面'
+            page.goto(DEFAULT_START_URL, wait_until='domcontentloaded', timeout=30000)
+            record(current_step['text'])
+            current_step['text'] = '进入审核后台'
+            _click_by_label(page, '审核后台')
+            page.wait_for_timeout(1000)
+            record(current_step['text'])
+            current_step['text'] = '进入订单审核页面'
+            _click_by_label(page, '订单审核')
+            page.wait_for_timeout(1500)
+            record(current_step['text'])
+            import inspect
+            if 'on_step' in inspect.signature(mod.run_review).parameters:
+                passed, message = mod.run_review(page, oid, on_step=record)
+            else:
+                passed, message = mod.run_review(page, oid)
+            if not passed:
+                screenshot = _shot(page, marker)
+                record('审核结果校验', 'failed', message)
+                return result(1, message, screenshot)
+            return result(0, message)
+        except Exception as exc:  # noqa: BLE001
+            screenshot = _shot(page, marker)
+            detail = f'审核case执行异常：{exc}'
+            if not events or events[-1].get('status') != 'failed':
+                record(current_step['text'], 'failed', str(exc))
+            if screenshot:
+                detail += f'（失败截图：{screenshot}）'
+            return result(1, detail, screenshot)
+        finally:
+            context.close()
+            browser.close()

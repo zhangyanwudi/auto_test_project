@@ -1,0 +1,35 @@
+[
+  {
+    "id": "9ef9e3fa46fb4643a391812f45dfd0e7",
+    "case_key": "审核后台--订单审核--审核通过",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "订单 2T15KL983D-26120001 审核通过",
+    "duration_ms": 37311,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"打开巡检起始页面\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"进入审核后台\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"进入订单审核页面\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"切换到待审核列表\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"按订单ID筛选待审核订单\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"检查第 1 轮订单审批状态\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"第 1 轮审核订单并提交同意\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"返回待审核列表\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"重新筛选待审核订单\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"检查第 2 轮订单审批状态\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"切换到已审核列表\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"按订单ID筛选已审核订单\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"检查最终审批状态\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 11:20:08"
+  },
+  {
+    "id": "e3011f447eeb4142a0644ea350bdc4a4",
+    "case_key": "审核后台--订单审核--审核通过",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "订单 RY15KDMRFG-26120001 审核通过",
+    "duration_ms": 36005,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"打开巡检起始页面\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"进入审核后台\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"进入订单审核页面\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"切换到待审核列表\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"按订单ID筛选待审核订单\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"检查第 1 轮订单审批状态\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"第 1 轮审核订单并提交同意\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"返回待审核列表\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"重新筛选待审核订单\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"检查第 2 轮订单审批状态\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"第 2 轮审核订单并提交同意\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"返回待审核列表\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"重新筛选待审核订单\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"检查第 3 轮订单审批状态\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 15, \"text\": \"切换到已审核列表\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 16, \"text\": \"按订单ID筛选已审核订单\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 17, \"text\": \"检查最终审批状态\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-24 20:27:23"
+  },
+  {
+    "id": "6c2d30511d4a4fd6bfce691634cb1116",
+    "case_key": "审核后台--订单审核--审核通过",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "已审核列表中未找到订单 1U15KJW0FW-26120001",
+    "duration_ms": 12628,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"打开巡检起始页面\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"进入审核后台\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"进入订单审核页面\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": {\"text\": \"切换到待审核列表\", \"status\": \"ok\", \"detail\": \"\"}, \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": {\"text\": \"按订单ID筛选待审核订单\", \"status\": \"ok\", \"detail\": \"\"}, \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": {\"text\": \"检查第 1 轮订单审批状态\", \"status\": \"ok\", \"detail\": \"\"}, \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": {\"text\": \"切换到已审核列表\", \"status\": \"ok\", \"detail\": \"\"}, \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": {\"text\": \"按订单ID筛选已审核订单\", \"status\": \"ok\", \"detail\": \"\"}, \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": {\"text\": \"检查最终审批状态\", \"status\": \"ok\", \"detail\": \"\"}, \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"审核结果校验\", \"status\": \"failed\", \"detail\": \"已审核列表中未找到订单 1U15KJW0FW-26120001\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261224_201538_auto_20261224201526.png\"}",
+    "create_time": "2026-12-24 20:15:39"
+  }
+]

@@ -15,8 +15,8 @@
   # 2. 执行 case（--dry-run 只检查计划，不打开浏览器）
   ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py --dry-run
   ./debug_task.sh page_patrol_task.py --case 达人管理--上传达人--单个上传.py
-  # 按 TEST_SUITES 配置顺序执行达人上传与发起合作
-  ./debug_task.sh page_patrol_task.py --suite 达人上传并发起合作
+  # 执行页面巡检用例库中保存的测试套（名称需与页面一致）
+  ./debug_task.sh page_patrol_task.py --suite 达人合作
 
 录入数据写在每个 case 独立的 page_patrol/examples/<CASE_NAME>.example.json 中，case 通过 JSON_PATH_IN_EXAMPLES 指向自己的数据文件。
 """
@@ -37,15 +37,6 @@ from page_patrol import patrol_core  # noqa: E402
 from page_patrol.explore import explore_to_json  # noqa: E402
 
 CASES_DIR = os.path.join(BACKEND, 'page_patrol', 'cases')
-
-# 测试套配置：按列表顺序执行。达人库发起合作依赖前置上传 case 写入的 kol_sys.nickname。
-TEST_SUITES = {
-    '达人合作': [
-        '达人管理--上传达人--单个上传.py',
-        '达人管理--达人库--发起合作.py',
-        '达人管理--达人合作--订单提审.py',
-    ],
-}
 
 
 def cmd_explore(args):
@@ -102,7 +93,7 @@ def _load_case(name):
 
 
 def _run_review_case(mod, dry_run=False, headless=False, order_id=None):
-    """执行「审核后台--订单审核」类 case：实现在 patrol_core.run_review_case，CLI 与工作台共用。"""
+    """执行「审核后台--订单审核--审核通过」case：复用 core 的无痕浏览器审核流程。"""
     try:
         oid = mod.resolve_order_id(order_id)
     except ValueError as e:
@@ -188,17 +179,43 @@ def _all_case_files():
     return [f for f in files if f not in chained]
 
 
+def _resolve_suite_by_name(suite_name):
+    """从页面巡检用例库保存的 suites JSON 读取测试套，并解析成受信任的 case 脚本路径。"""
+    from apps.patrol import file_store
+
+    matches = [suite for suite in file_store.list_suites() if suite.get('name') == suite_name]
+    if not matches:
+        raise ValueError(f'未找到测试套「{suite_name}」，请先在平台用例巡检页面创建并保存')
+    if len(matches) > 1:
+        raise ValueError(f'测试套名称「{suite_name}」重复，请在页面将名称改为唯一')
+
+    suite = matches[0]
+    case_files = []
+    for case_key in suite.get('case_keys') or []:
+        case = file_store.get_case(str(case_key))
+        if case is None:
+            raise ValueError(f'测试套「{suite_name}」引用的用例不存在：{case_key}')
+        case_files.append(os.path.basename(case.script_path))
+    return suite, case_files
+
+
 def cmd_case(args):
-    """执行单个 case、配置的测试套，或全部独立 case（不调用 AI）。"""
+    """执行单个 case、页面保存的测试套，或全部独立 case（不调用 AI）。"""
     if args.case and args.suite:
         print('❌ --case 和 --suite 不能同时指定')
         return 2
     if args.suite:
-        case_files = TEST_SUITES.get(args.suite)
-        if case_files is None:
-            print(f'❌ 未知测试套「{args.suite}」；可选测试套：' + '、'.join(TEST_SUITES))
+        try:
+            suite, case_files = _resolve_suite_by_name(args.suite)
+        except ValueError as e:
+            print(f'❌ {e}')
             return 2
-        print(f'测试套：{args.suite}（按配置顺序执行 {len(case_files)} 个 case）')
+        if not case_files:
+            print(f'❌ 测试套「{args.suite}」中还没有用例，请先在平台页面添加并保存')
+            return 2
+        stop_on_fail = bool(suite.get('stop_on_fail'))
+        print(f'测试套：{args.suite}（按页面顺序执行 {len(case_files)} 个 case；'
+              f'失败即停：{"是" if stop_on_fail else "否"}）')
         failed = []
         for case_file in case_files:
             print(f'\n===== {case_file} =====')
@@ -206,8 +223,9 @@ def cmd_case(args):
                             order_type=args.order_type, order_id=args.order_id)
             if code != 0:
                 failed.append(case_file)
-                print(f'⏹ 测试套在 {case_file} 失败，后续 case 不再执行（前置数据可能未生成）')
-                break
+                if stop_on_fail:
+                    print(f'⏹ 测试套在 {case_file} 失败，按页面配置停止后续执行')
+                    break
         print('\n测试套结果：' + ('全部通过 ✅' if not failed else '失败 ❌：' + '、'.join(failed)))
         return 1 if failed else 0
     if args.case:
@@ -325,7 +343,7 @@ def main():
 
     # 执行 case 的参数直接放在顶层：page_patrol_task.py --case X.py [--order_type koc] [--no-window]
     ap.add_argument('--case', default='', help='case 文件名，如 达人管理-达人列表-创建订单.py；不填则全部执行 case（需要配合下面参数时才会用到）')
-    ap.add_argument('--suite', default='', help='测试套名称，按 task_file 中 TEST_SUITES 配置顺序执行')
+    ap.add_argument('--suite', default='', help='平台页面保存的测试套名称（按页面配置顺序执行）')
     ap.add_argument('--dry-run', action='store_true', help='只检查计划，不打开浏览器')
     ap.add_argument('--upload', default='', help='上传文件路径（默认 runner 配置）')
     ap.add_argument('--no-window', action='store_true', help='不显示浏览器窗口运行（默认显示）')

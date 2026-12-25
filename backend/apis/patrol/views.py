@@ -530,9 +530,11 @@ def case_run(request, case_key):
         return _err('用例文件不存在', 404)
     body = _body(request) or {}
     try:
-        job_id = services.run_case(case_key, headless=not bool(body.get('headed')))
+        job_id = services.run_case(
+            case_key, headless=not bool(body.get('headed')),
+            confirm_effects=bool(body.get('confirm_effects')))
     except ValueError as e:
-        return _err(str(e), 404)
+        return _err(str(e), 400)
     return _ok({'job_id': job_id}, '已开始执行')
 
 
@@ -557,12 +559,28 @@ def case_runs(request, case_key):
             if isinstance(item, str):
                 steps.append({'seq': i, 'text': item, 'status': 'ok', 'detail': ''})
             elif isinstance(item, dict):
-                steps.append(item if 'text' in item else {
-                    'seq': i, 'text': (item.get('where') or '') + services._describe_action(
-                        item.get('action'), item.get('label')),
-                    'status': 'ok' if item.get('ok') else 'failed',
-                    'detail': item.get('detail') or '',
-                })
+                nested = item.get('text')
+                if isinstance(nested, str) and nested.lstrip().startswith('{'):
+                    try:
+                        parsed = json.loads(nested)
+                        nested = parsed if isinstance(parsed, dict) else nested
+                    except ValueError:
+                        pass
+                if isinstance(nested, dict) and 'text' in nested:
+                    steps.append({
+                        **item, **nested,
+                        'seq': item.get('seq') or nested.get('seq') or i,
+                        'text': str(nested.get('text') or ''),
+                        'status': nested.get('status') or item.get('status') or 'ok',
+                        'detail': nested.get('detail') or item.get('detail') or '',
+                    })
+                else:
+                    steps.append(item if 'text' in item else {
+                        'seq': i, 'text': (item.get('where') or '') + services._describe_action(
+                            item.get('action'), item.get('label')),
+                        'status': 'ok' if item.get('ok') else 'failed',
+                        'detail': item.get('detail') or '',
+                    })
         out.append({**run, 'steps': steps,
                     'screenshot_url': f'/api/patrol/screenshot/?path={quote(screenshot)}' if screenshot else ''})
     return _ok(out)
@@ -593,6 +611,14 @@ def cache_detail(request):
 
 # ── 测试套 ────────────────────────────────────────────────────────────
 
+def _suite_name_exists(name, exclude_id=''):
+    normalized = str(name or '').strip().casefold()
+    return any(
+        item.get('id') != exclude_id and str(item.get('name') or '').strip().casefold() == normalized
+        for item in file_store.list_suites()
+    )
+
+
 @csrf_exempt
 @require_http_methods(['GET', 'POST'])
 @require_valid_token
@@ -605,8 +631,11 @@ def suites(request):
     name = (body.get('name') or '').strip()
     if not name:
         return _err('测试套名称不能为空')
+    name = name[:128]
+    if _suite_name_exists(name):
+        return _err(f'测试套名称「{name}」已存在，请使用唯一名称')
     suite = file_store.save_suite({
-        'id': __import__('uuid').uuid4().hex, 'name': name[:128],
+        'id': __import__('uuid').uuid4().hex, 'name': name,
         'module': (body.get('module') or '')[:64],
         'stop_on_fail': bool(body.get('stop_on_fail')), 'case_keys': [],
         'update_time': services.store.now_str(),
@@ -640,7 +669,13 @@ def suite_detail(request, pk):
         return _ok(None, '已删除')
     body = _body(request) or {}
     if 'name' in body:
-        suite['name'] = (body['name'] or suite['name'])[:128]
+        name = (body.get('name') or '').strip()
+        if not name:
+            return _err('测试套名称不能为空')
+        name = name[:128]
+        if _suite_name_exists(name, exclude_id=pk):
+            return _err(f'测试套名称「{name}」已存在，请使用唯一名称')
+        suite['name'] = name
     if 'stop_on_fail' in body:
         suite['stop_on_fail'] = bool(body['stop_on_fail'])
     if isinstance(body.get('case_ids'), list):
@@ -662,7 +697,9 @@ def suite_run(request, pk):
         return _err('测试套不存在', 404)
     body = _body(request) or {}
     try:
-        job_id = services.run_suite(pk, headless=not bool(body.get('headed')))
+        job_id = services.run_suite(
+            pk, headless=not bool(body.get('headed')),
+            confirm_effects=bool(body.get('confirm_effects')))
     except ValueError as e:
-        return _err(str(e), 404)
+        return _err(str(e), 400)
     return _ok({'job_id': job_id}, '已开始执行')

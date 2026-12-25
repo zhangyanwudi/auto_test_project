@@ -1,0 +1,68 @@
+[
+  {
+    "id": "2d860ebeaa0345f687a6c97dc685d2b9",
+    "case_key": "达人管理--达人库--发起合作",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 21377,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「发起合作」：录入「达人昵称」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「发起合作」：点击「查询」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「发起合作」：点击行内「发起合作」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「发起合作」：选择「请选择活动」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「发起合作」：录入「填写建联备注（选填）」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「发起合作」：上传「建联图片」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「发起合作」：wait_upload\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「发起合作」：点击「.arco-modal:visible button:has-text(\\\"确定\\\")」\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 11:18:21"
+  },
+  {
+    "id": "2dcc62b11fac4c7aba527029b54a27d2",
+    "case_key": "达人管理--达人库--发起合作",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "操作「发起合作」回放后页面未出现校验文字「auto_20261225105721」",
+    "duration_ms": 43482,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「发起合作」：录入「达人昵称」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「发起合作」：点击「查询」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「发起合作」：点击行内「发起合作」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「发起合作」：选择「请选择活动」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「发起合作」：录入「填写建联备注（选填）」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「发起合作」：上传「建联图片」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「发起合作」：wait_upload\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「发起合作」：点击「.arco-modal:visible button:has-text(\\\"确定\\\")」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"执行失败\", \"status\": \"failed\", \"detail\": \"操作「发起合作」回放后页面未出现校验文字「auto_20261225105721」\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_105851_auto_20261225105808.png\"}",
+    "create_time": "2026-12-25 10:58:51"
+  },
+  {
+    "id": "60d6f456d9c44c22aaa1eab333d3b5dd",
+    "case_key": "达人管理--达人库--发起合作",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "异常：Page.goto: net::ERR_INTERNET_DISCONNECTED at https://marketing-test.youxi123.com/\nCall log:\n  - navigating to \"https://marketing-test.youxi123.com/\", waiting until \"domcontentloaded\"\n",
+    "duration_ms": 215573,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"执行失败\", \"status\": \"failed\", \"detail\": \"异常：Page.goto: net::ERR_INTERNET_DISCONNECTED at https://marketing-test.youxi123.com/\\nCall log:\\n  - navigating to \\\"https://marketing-test.youxi123.com/\\\", waiting until \\\"domcontentloaded\\\"\\n\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_105643_auto_20261225105310.png\"}",
+    "create_time": "2026-12-25 10:56:45"
+  },
+  {
+    "id": "f84ffb42c2d2476a95b3377fffd22b2d",
+    "case_key": "达人管理--达人库--发起合作",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "操作「发起合作」：回放 click_css 失败：页面上找不到可点击元素「.arco-modal:visible button:has-text(\"确定\")」",
+    "duration_ms": 32884,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「发起合作」：录入「达人昵称」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「发起合作」：点击「查询」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「发起合作」：点击行内「发起合作」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「发起合作」：选择「请选择活动」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「发起合作」：录入「填写建联备注（选填）」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「发起合作」：上传「建联图片」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「发起合作」：wait_upload\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「发起合作」：点击「.arco-modal:visible button:has-text(\\\"确定\\\")」\", \"status\": \"failed\", \"detail\": \"页面上找不到可点击元素「.arco-modal:visible button:has-text(\\\"确定\\\")」\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_104731_auto_20261225104659.png\"}",
+    "create_time": "2026-12-25 10:47:32"
+  },
+  {
+    "id": "126ce43534a24f2ca6a0955f0eb40360",
+    "case_key": "达人管理--达人库--发起合作",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "页面「达人管理」 进入：回放 click 失败：页面上找不到可见文字「达人管理」",
+    "duration_ms": 26764,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"执行失败\", \"status\": \"failed\", \"detail\": \"页面「达人管理」 进入：回放 click 失败：页面上找不到可见文字「达人管理」\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_104652_auto_20261225104625.png\"}",
+    "create_time": "2026-12-25 10:46:52"
+  },
+  {
+    "id": "4dd49f931d8640329d4f306fde8532bd",
+    "case_key": "达人管理--达人库--发起合作",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "操作「发起合作」：回放 wait_upload 失败：等待图片上传完成超时（60000ms）：未确认图片预览完成或上传进度结束",
+    "duration_ms": 74153,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「发起合作」：录入「达人昵称」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「发起合作」：点击「查询」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「发起合作」：点击行内「发起合作」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「发起合作」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「发起合作」：选择「请选择活动」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「发起合作」：录入「填写建联备注（选填）」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「发起合作」：上传「建联图片」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「发起合作」：wait_upload\", \"status\": \"failed\", \"detail\": \"等待图片上传完成超时（60000ms）：未确认图片预览完成或上传进度结束\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_104524_auto_20261225104410.png\"}",
+    "create_time": "2026-12-25 10:45:24"
+  }
+]

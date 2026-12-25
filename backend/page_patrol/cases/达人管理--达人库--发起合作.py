@@ -30,6 +30,7 @@ UPLOAD_FILE_PATH = os.path.join(
 WAIT_BEFORE_BROWSER_CLOSE_SECONDS = 1
 TOKEN_RETRY_INTERVAL_MS = 3000
 MAX_TOKEN_RETRIES = 2
+POST_CREATE_VERIFY_TIMEOUT_MS = 60000
 
 CACHE_NAME = 'kol_sys'
 CACHE_KEY = 'kol_sys'
@@ -51,12 +52,14 @@ def build(data, **inputs):
     nickname = str(inputs.get('达人昵称') or '').strip() or _resolve_nickname()
     data['run'] = {'target': TARGET, 'inputs': {'达人昵称': nickname}, 'filters': {}}
     op = data['pages'][PAGE]['operations'][OPERATION]
+    # 最终达人行可能在页面异步加载后才出现，交给 make_post_check 使用显式等待校验，
+    # 不使用 explorer 默认仅等待 800ms 的通用 verify。
+    op['verify'] = None
     if not SAVE_ENABLED:
         op['steps'] = [
             step for step in op['steps']
             if not (step.get('action') == 'click' and step.get('label') in BOUNDARY_LABELS)
         ]
-        op['verify'] = None
         op['verify_row'] = None
     return data
 
@@ -156,11 +159,20 @@ def make_post_check(data, nickname, _expect_type=None):
 
         if state != 'closed':
             return False, '发起合作弹窗没有关闭，未确认操作成功', None
+        import time
+        deadline = time.monotonic() + POST_CREATE_VERIFY_TIMEOUT_MS / 1000
         try:
-            page.get_by_text('当前活动', exact=True).first.wait_for(state='visible', timeout=15000)
-            page.get_by_text(nickname, exact=True).first.wait_for(state='visible', timeout=15000)
-        except Exception as exc:  # noqa: BLE001
-            return False, f'弹窗关闭后未确认进入达人合作页面或未找到达人「{nickname}」：{exc}', None
+            for locator in (
+                page.get_by_text('当前活动', exact=True).first,
+                page.get_by_text(nickname, exact=True).first,
+            ):
+                remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                locator.wait_for(state='visible', timeout=remaining_ms)
+        except Exception as exc:  # noqa: BLE001 - 列表加载较慢时最多等待 60 秒
+            return False, (
+                f'弹窗关闭后等待达人合作页面和达人「{nickname}」记录加载超时'
+                f'（{POST_CREATE_VERIFY_TIMEOUT_MS}ms）：{exc}'
+            ), None
 
         activity_name = _activity_name_from_page(page, product_name)
         if not activity_name:

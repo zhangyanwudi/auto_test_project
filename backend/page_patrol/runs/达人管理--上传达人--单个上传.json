@@ -1,0 +1,112 @@
+[
+  {
+    "id": "d102984d95af41f583965516688990c6",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 37785,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「单个上传」：第1项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「单个上传」：第1项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「单个上传」：第1项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「单个上传」：第2项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「单个上传」：第2项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「单个上传」：第2项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「单个上传」：第3项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「单个上传」：第3项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「单个上传」：第1项：录入「请输入」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「单个上传」：选择「达人所在地」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"操作「单个上传」：选择「达人语言」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"操作「单个上传」：选择「性别」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"操作「单个上传」：选择「受众地区」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"操作「单个上传」：选择「达人类型」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 15, \"text\": \"操作「单个上传」：选择「达人标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 16, \"text\": \"操作「单个上传」：选择「打折标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 17, \"text\": \"操作「单个上传」：录入「选填，仅中英文/数字，最长 20 字」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 18, \"text\": \"操作「单个上传」：录入「选填，备注信息」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 19, \"text\": \"操作「单个上传」：点击「保存」\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 11:18:00"
+  },
+  {
+    "id": "fcdb1277390e495d83a6fcfb90eb7ebc",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 36419,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「单个上传」：第1项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「单个上传」：第1项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「单个上传」：第1项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「单个上传」：第2项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「单个上传」：第2项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「单个上传」：第2项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「单个上传」：第3项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「单个上传」：第3项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「单个上传」：第1项：录入「请输入」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「单个上传」：选择「达人所在地」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"操作「单个上传」：选择「达人语言」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"操作「单个上传」：选择「性别」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"操作「单个上传」：选择「受众地区」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"操作「单个上传」：选择「达人类型」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 15, \"text\": \"操作「单个上传」：选择「达人标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 16, \"text\": \"操作「单个上传」：选择「打折标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 17, \"text\": \"操作「单个上传」：录入「选填，仅中英文/数字，最长 20 字」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 18, \"text\": \"操作「单个上传」：录入「选填，备注信息」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 19, \"text\": \"操作「单个上传」：点击「保存」\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 11:16:39"
+  },
+  {
+    "id": "a6ee679730764a818279499a1133d780",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "操作「单个上传」：回放 select 失败：下拉「达人类型」不可见，当前显示「KOC」，目标「KOL」，且找不到可见选择框",
+    "duration_ms": 38158,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「单个上传」：第1项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「单个上传」：第1项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「单个上传」：第1项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「单个上传」：第2项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「单个上传」：第2项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「单个上传」：第2项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「单个上传」：第3项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「单个上传」：第3项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「单个上传」：第1项：录入「请输入」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「单个上传」：选择「达人所在地」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"操作「单个上传」：选择「达人语言」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"操作「单个上传」：选择「性别」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"操作「单个上传」：选择「受众地区」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"操作「单个上传」：选择「达人类型」\", \"status\": \"failed\", \"detail\": \"下拉「达人类型」不可见，当前显示「KOC」，目标「KOL」，且找不到可见选择框\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_111132_auto_20261225111055.png\"}",
+    "create_time": "2026-12-25 11:11:33"
+  },
+  {
+    "id": "0a3651ac953b4fdc9553e46524a1d143",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "操作「单个上传」：回放 select 失败：下拉「达人类型」不可见，当前显示「KOC」，目标「KOL」",
+    "duration_ms": 60669,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「单个上传」：第1项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「单个上传」：第1项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「单个上传」：第1项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「单个上传」：第2项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「单个上传」：第2项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「单个上传」：第2项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「单个上传」：第3项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「单个上传」：第3项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「单个上传」：第1项：录入「请输入」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「单个上传」：选择「达人所在地」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"操作「单个上传」：选择「达人语言」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"操作「单个上传」：选择「性别」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"操作「单个上传」：选择「受众地区」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"操作「单个上传」：选择「达人类型」\", \"status\": \"failed\", \"detail\": \"下拉「达人类型」不可见，当前显示「KOC」，目标「KOL」\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_110513_auto_20261225110412.png\"}",
+    "create_time": "2026-12-25 11:05:13"
+  },
+  {
+    "id": "82209e45cf8c44b7b891e1a7234c53c4",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 47171,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「单个上传」：第1项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「单个上传」：第1项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「单个上传」：第1项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「单个上传」：第2项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「单个上传」：第2项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「单个上传」：第2项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「单个上传」：第3项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「单个上传」：第3项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「单个上传」：第1项：录入「请输入」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「单个上传」：选择「达人所在地」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"操作「单个上传」：选择「达人语言」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"操作「单个上传」：选择「性别」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"操作「单个上传」：选择「受众地区」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"操作「单个上传」：选择「达人类型」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 15, \"text\": \"操作「单个上传」：选择「达人标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 16, \"text\": \"操作「单个上传」：选择「打折标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 17, \"text\": \"操作「单个上传」：录入「选填，仅中英文/数字，最长 20 字」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 18, \"text\": \"操作「单个上传」：录入「选填，备注信息」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 19, \"text\": \"操作「单个上传」：点击「保存」\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 10:58:08"
+  },
+  {
+    "id": "b42bbc1bd5ca4865b5b864c81e39670c",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "异常：Page.goto: Target page, context or browser has been closed\nCall log:\n  - navigating to \"https://marketing-test.youxi123.com/\", waiting until \"domcontentloaded\"\n",
+    "duration_ms": 107887,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"执行失败\", \"status\": \"failed\", \"detail\": \"异常：Page.goto: Target page, context or browser has been closed\\nCall log:\\n  - navigating to \\\"https://marketing-test.youxi123.com/\\\", waiting until \\\"domcontentloaded\\\"\\n\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 10:57:01"
+  },
+  {
+    "id": "30b8303539bc4e83b43edc1d6de6231b",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "页面「达人管理」 进入：回放 click 异常：Page.wait_for_timeout: Target page, context or browser has been closed",
+    "duration_ms": 89287,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"执行失败\", \"status\": \"failed\", \"detail\": \"页面「达人管理」 进入：回放 click 异常：Page.wait_for_timeout: Target page, context or browser has been closed\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 10:57:00"
+  },
+  {
+    "id": "0b9af75c71724d4cb204417e714d2136",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "异常：Page.goto: net::ERR_INTERNET_DISCONNECTED at https://marketing-test.youxi123.com/\nCall log:\n  - navigating to \"https://marketing-test.youxi123.com/\", waiting until \"domcontentloaded\"\n",
+    "duration_ms": 155119,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"执行失败\", \"status\": \"failed\", \"detail\": \"异常：Page.goto: net::ERR_INTERNET_DISCONNECTED at https://marketing-test.youxi123.com/\\nCall log:\\n  - navigating to \\\"https://marketing-test.youxi123.com/\\\", waiting until \\\"domcontentloaded\\\"\\n\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_105643_auto_20261225105410.png\"}",
+    "create_time": "2026-12-25 10:56:45"
+  },
+  {
+    "id": "49632e5dace24b20adfe5208d070d51d",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 45368,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「单个上传」：第1项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「单个上传」：第1项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「单个上传」：第1项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「单个上传」：第2项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「单个上传」：第2项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「单个上传」：第2项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「单个上传」：第3项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「单个上传」：第3项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「单个上传」：第1项：录入「请输入」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「单个上传」：选择「达人所在地」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"操作「单个上传」：选择「达人语言」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"操作「单个上传」：选择「性别」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"操作「单个上传」：选择「受众地区」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"操作「单个上传」：选择「达人类型」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 15, \"text\": \"操作「单个上传」：选择「达人标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 16, \"text\": \"操作「单个上传」：选择「打折标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 17, \"text\": \"操作「单个上传」：录入「选填，仅中英文/数字，最长 20 字」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 18, \"text\": \"操作「单个上传」：录入「选填，备注信息」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 19, \"text\": \"操作「单个上传」：点击「保存」\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 10:53:10"
+  },
+  {
+    "id": "7f532a0cbf8a4602934faa85d7d947ad",
+    "case_key": "达人管理--上传达人--单个上传",
+    "suite_id": "fddb434e0dc14eabb3b0762b1b961489",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 49745,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「单个上传」：第1项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「单个上传」：第1项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「单个上传」：第1项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「单个上传」：第2项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「单个上传」：第2项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「单个上传」：第2项：点击「添加平台账号」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「单个上传」：第3项：录入「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「单个上传」：第3项：识别「粘贴主页链接，自动识别平台」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「单个上传」：第1项：录入「请输入」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"操作「单个上传」：选择「达人所在地」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 11, \"text\": \"操作「单个上传」：选择「达人语言」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 12, \"text\": \"操作「单个上传」：选择「性别」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 13, \"text\": \"操作「单个上传」：选择「受众地区」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 14, \"text\": \"操作「单个上传」：选择「达人类型」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 15, \"text\": \"操作「单个上传」：选择「达人标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 16, \"text\": \"操作「单个上传」：选择「打折标签」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 17, \"text\": \"操作「单个上传」：录入「选填，仅中英文/数字，最长 20 字」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 18, \"text\": \"操作「单个上传」：录入「选填，备注信息」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 19, \"text\": \"操作「单个上传」：点击「保存」\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 10:44:10"
+  }
+]

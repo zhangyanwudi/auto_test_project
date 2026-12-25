@@ -1165,11 +1165,19 @@ def _select_option(page, label, value, nth=None):
     else:
         target = loc.nth(int(nth)) if nth is not None else loc.first
     if not target.is_visible():
-        # 隐藏输入框（如默认值已选中）：读取所在选择框的显示文字，已是目标值则无需操作
-        shown = target.locator('xpath=ancestor::*[contains(@class,"arco-select-view")][1]').inner_text(timeout=3000)
+        # 已有默认选中值时，搜索 input 会隐藏且控件未必有可见标签；优先点隐藏 input 的可见父 select。
+        select_view = target.locator('xpath=ancestor::*[contains(@class,"arco-select-view")][1]')
+        shown = select_view.inner_text(timeout=3000) if select_view.count() else ''
         if str(value) in (shown or ''):
             return
-        raise ExploreError(f'下拉「{label}」不可见，当前显示「{(shown or "").strip()}」，目标「{value}」')
+        if select_view.count() and select_view.first.is_visible():
+            target = select_view.first
+        else:
+            # 少数页面结构没有标准父容器时，再用可见字段标签查找。
+            trigger = _select_trigger_by_label(scope, label)
+            if trigger is None or not trigger.is_visible():
+                raise ExploreError(f'下拉「{label}」不可见，当前显示「{(shown or "").strip()}」，目标「{value}」，且找不到可见选择框')
+            target = trigger
     target.scroll_into_view_if_needed(timeout=5000)
     target.click(force=True, timeout=10000)
     # 选项多时（如国家列表）在列表中滚动难以定位，先输入选项文字过滤，再点击过滤后的选项

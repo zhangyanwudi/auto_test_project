@@ -45,8 +45,14 @@
         <template #empty>
           <el-empty description="无用例，先在探索工作台生成" :image-size="56" />
         </template>
-        <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column prop="name" label="用例名称" width="520" show-overflow-tooltip />
+        <el-table-column prop="name" label="用例名称" width="520" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span>{{ row.name }}</span>
+            <el-tag v-if="row.requires_confirmation" size="small" type="warning" effect="plain" style="margin-left: 8px">
+              执行前确认
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="类型" width="80">
           <template #default="{ row }">
             <el-tag size="small" :type="row.type === 'temp' ? 'info' : 'success'" effect="plain">
@@ -175,7 +181,6 @@
           <el-descriptions-item label="模块">{{ detailCase.module }}</el-descriptions-item>
           <el-descriptions-item label="步骤数">{{ detailCase.step_count }}</el-descriptions-item>
           <el-descriptions-item label="plan 版本">v{{ detailCase.plan_version }}</el-descriptions-item>
-          <el-descriptions-item label="修复次数">{{ detailCase.repair_count || 0 }}</el-descriptions-item>
           <el-descriptions-item label="执行器">
             {{ detailCase.runner === 'module' ? '模块 JSON' : '预期 JSON' }}
           </el-descriptions-item>
@@ -212,27 +217,6 @@
           />
         </template>
 
-        <div class="d-sub">修复时补充说明（可选）</div>
-        <el-input
-          v-model="repairNote"
-          size="small"
-          type="textarea"
-          :rows="2"
-          :disabled="!detailCase.has_plan"
-          placeholder="例如：活动名称改成固定值 regression_paging"
-        />
-        <div v-if="!detailCase.has_plan" class="empty-tip">
-          该用例没有预期的操作 JSON（自定义脚本执行），不支持 AI 修复；请直接修改 case 脚本。
-        </div>
-        <el-button
-          size="small"
-          type="warning"
-          style="margin-top: 8px"
-          :disabled="!detailCase.has_plan"
-          @click="onRepair(detailCase)"
-        >
-          重新探索修复
-        </el-button>
       </template>
     </el-drawer>
     </el-card>
@@ -253,7 +237,6 @@ const cases = ref([])
 const suites = ref([])
 const keyword = ref('')
 const moduleFilter = ref('')
-const repairNote = ref('')
 const jsonEditorVisible = ref(false)
 const jsonEditorText = ref('')
 const jsonEditorCase = ref(null)
@@ -350,7 +333,20 @@ async function onSaveExpectedJson() {
 }
 
 async function onRun(c) {
-  const res = await runCase(c.id, runMode.value === 'headed')
+  let confirmEffects = false
+  if (c.requires_confirmation) {
+    try {
+      await ElMessageBox.confirm(
+        c.confirmation_message || '此用例会产生真实业务变更，请确认当前环境及目标数据后再执行。',
+        `确认执行：${c.name}`,
+        { type: 'warning', confirmButtonText: '确认并执行', cancelButtonText: '取消' },
+      )
+      confirmEffects = true
+    } catch (_) {
+      return
+    }
+  }
+  const res = await runCase(c.id, runMode.value === 'headed', confirmEffects)
   if (res.code !== 0) return ElMessage.error(res.message)
   jobTitle.value = `执行：${c.name}`
   openJob(res.data.job_id)
@@ -369,17 +365,29 @@ async function onRepair(c) {
   // 只建修复会话并带入用例，不立刻探索；用户在工作台描述问题后再开始修复
   const s = await createSession({ project: '', case_id: c.id })
   if (s.code !== 0) return ElMessage.error(s.message)
-  repairNote.value = ''
   window.location.href = `/home?menu=patrol_workbench&session=${s.data.id}`
+}
+
+function suggestedSuiteName() {
+  const base = '达人合作'
+  const names = new Set(suites.value.map((suite) => suite.name))
+  if (!names.has(base)) return base
+  let suffix = 2
+  while (names.has(`${base} ${suffix}`)) suffix += 1
+  return `${base} ${suffix}`
 }
 
 async function onCreate() {
   try {
-    const { value } = await ElMessageBox.prompt('测试套名称', '新建测试套', { inputValue: '新建测试套' })
+    const { value } = await ElMessageBox.prompt('测试套名称（命令行执行时使用此名称）', '新建测试套', {
+      inputValue: suggestedSuiteName(),
+      placeholder: '例如：达人合作',
+    })
     const res = await createSuite({ name: value, module: moduleFilter.value })
     if (res.code !== 0) return ElMessage.error(res.message)
+    tab.value = 'suites'
     await loadSuites()
-    selectSuite(res.data.id)
+    await selectSuite(res.data.id)
   } catch (e) {
     /* 取消 */
   }
@@ -419,7 +427,24 @@ function moveItem(i, delta) {
 
 async function onRunSuite() {
   if (!activeSuite.value) return
-  const res = await runSuite(activeSuite.value.id, runMode.value === 'headed')
+  const protectedCases = (activeSuite.value.items || [])
+    .map((item) => cases.value.find((c) => c.id === item.case_id))
+    .filter((c) => c && c.requires_confirmation)
+  let confirmEffects = false
+  if (protectedCases.length) {
+    const names = protectedCases.map((c) => c.name).join('、')
+    try {
+      await ElMessageBox.confirm(
+        `该测试套包含会产生真实业务变更的用例：${names}。请确认当前环境与目标数据后再执行。`,
+        `确认执行测试套：${activeSuite.value.name}`,
+        { type: 'warning', confirmButtonText: '确认并执行', cancelButtonText: '取消' },
+      )
+      confirmEffects = true
+    } catch (_) {
+      return
+    }
+  }
+  const res = await runSuite(activeSuite.value.id, runMode.value === 'headed', confirmEffects)
   if (res.code !== 0) return ElMessage.error(res.message)
   jobTitle.value = `执行测试套：${activeSuite.value.name}`
   openJob(res.data.job_id)

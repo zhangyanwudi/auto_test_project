@@ -117,10 +117,10 @@ export async function saveCaseExpectedJson(id, content) {
   }))
 }
 
-export async function runCase(id, headed = false) {
+export async function runCase(id, headed = false, confirmEffects = false) {
   return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/run/`, {
     method: 'POST',
-    body: JSON.stringify({ headed }),
+    body: JSON.stringify({ headed, confirm_effects: confirmEffects }),
   }))
 }
 
@@ -173,9 +173,9 @@ export async function deleteSuite(id) {
   return json(await requestWithToken(`${BASE}/suites/${id}/`, { method: 'DELETE' }))
 }
 
-export async function runSuite(id, headed = false) {
+export async function runSuite(id, headed = false, confirmEffects = false) {
   return json(await requestWithToken(`${BASE}/suites/${id}/run/`, {
     method: 'POST',
-    body: JSON.stringify({ headed }),
+    body: JSON.stringify({ headed, confirm_effects: confirmEffects }),
   }))
 }

@@ -127,13 +127,23 @@ def list_cases():
             operation = ((data.get('pages') or {}).get(case.page) or {}).get('operations', {}).get(case.operation, {})
             runs = get_runs(case.key)
             last = runs[0] if runs else {}
+            step_count = len(operation.get('steps') or [])
+            if not case.has_plan and last:
+                try:
+                    last_detail = json.loads(last.get('detail') or '[]')
+                    last_steps = (last_detail.get('steps') or []) if isinstance(last_detail, dict) else last_detail
+                    step_count = len(last_steps) if isinstance(last_steps, list) else 0
+                except (TypeError, ValueError):
+                    step_count = 0
             out.append({
                 'id': case.key, 'case_key': case.key, 'name': case.name,
                 'module': case.module, 'page': case.page, 'type': 'formal',
                 'runner': 'module', 'plan_version': 1,
-                'step_count': len(operation.get('steps') or []),
+                'step_count': step_count,
                 'has_plan': case.has_plan, 'editable': bool(case.json_path),
                 'status': 'active', 'last_status': last.get('status', 'never'),
+                'requires_confirmation': bool(getattr(mod, 'SAVE_ENABLED', False)),
+                'confirmation_message': str(getattr(mod, 'SAVE_CONFIRMATION_MESSAGE', '') or ''),
                 'last_run_at': last.get('create_time', ''),
                 'last_duration_ms': last.get('duration_ms', 0),
                 'repair_count': 0, 'last_repair_at': '', 'create_time': '',
