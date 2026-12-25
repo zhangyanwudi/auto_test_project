@@ -609,15 +609,66 @@ def screenshot(request):
     return FileResponse(open(real, 'rb'), content_type='image/png')
 
 
-@require_http_methods(['GET'])
+@csrf_exempt
+@require_http_methods(['GET', 'PUT'])
 @require_valid_token
 def cache_detail(request):
-    """共享缓存（kol_sys.json）：用例之间传递的数据，详情页展示用。"""
-    from base_utils.persist_base import PersistBase
+    """读取或保存共享缓存文件 kol_sys.json；写入只接受 JSON 对象并采用原子替换。"""
     from page_patrol.patrol_core import CACHE_DIR
-    data = PersistBase('kol_sys', persist_dir=CACHE_DIR).get('kol_sys') or {}
-    last_order = PersistBase('kol_sys', persist_dir=CACHE_DIR).get('last_order') or {}
-    return _ok({'kol_sys': data, 'last_order': last_order})
+
+    path = os.path.join(CACHE_DIR, 'kol_sys.json')
+    if request.method == 'GET':
+        try:
+            if os.path.isfile(path):
+                with open(path, encoding='utf-8') as f:
+                    content = json.load(f)
+            else:
+                content = {}
+            if not isinstance(content, dict):
+                raise ValueError('缓存根节点必须是 JSON 对象')
+        except (OSError, ValueError) as e:
+            return _err(f'读取共享缓存失败：{e}', 400)
+        return _ok({
+            'content': content,
+            'kol_sys': content.get('kol_sys') if isinstance(content.get('kol_sys'), dict) else {},
+            'last_order': content.get('last_order') if isinstance(content.get('last_order'), dict) else {},
+        })
+
+    if len(request.body) > 1024 * 1024:
+        return _err('共享缓存不能超过 1 MiB')
+    body = _body(request)
+    raw = body.get('content') if body else None
+    if not isinstance(raw, str):
+        return _err('content 必须是 JSON 文本')
+    try:
+        content = json.loads(
+            raw, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f'非法数值：{value}')))
+        if not isinstance(content, dict):
+            raise ValueError('缓存根节点必须是 JSON 对象')
+        for key in ('kol_sys', 'last_order'):
+            if key in content and not isinstance(content[key], dict):
+                raise ValueError(f'{key} 必须是 JSON 对象')
+        json.dumps(content, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as e:
+        return _err(f'共享缓存格式不合法：{e}')
+
+    import tempfile
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=CACHE_DIR,
+                                         prefix='.kol_sys_', suffix='.tmp', delete=False) as f:
+            json.dump(content, f, ensure_ascii=False, indent=2, allow_nan=False)
+            f.write('\n')
+            temp_path = f.name
+        os.replace(temp_path, path)
+    except OSError as e:
+        try:
+            if 'temp_path' in locals() and os.path.exists(temp_path):
+                os.remove(temp_path)
+        except OSError:
+            pass
+        return _err(f'保存共享缓存失败：{e}', 500)
+    return _ok({'content': content}, '共享缓存已保存')
 
 
 # ── 测试套 ────────────────────────────────────────────────────────────

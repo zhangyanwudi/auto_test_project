@@ -146,6 +146,13 @@ export async function fetchCache() {
   return json(await requestWithToken(`${BASE}/cache/`))
 }
 
+export async function saveCache(content) {
+  return json(await requestWithToken(`${BASE}/cache/`, {
+    method: 'PUT',
+    body: JSON.stringify({ content }),
+  }))
+}
+
 /** 测试套 */
 export async function fetchSuites() {
   return json(await requestWithToken(`${BASE}/suites/`))

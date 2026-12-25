@@ -27,6 +27,7 @@
         </el-select>
         <el-input v-model="keyword" clearable placeholder="按名称筛选" style="width: 220px" />
         <el-button type="primary" @click="onCreate">新建测试套</el-button>
+        <el-button @click="onEditCache">编辑共享缓存</el-button>
         <span v-if="failedCases.length && tab === 'cases'" class="warn-tip">
           有 {{ failedCases.length }} 个用例执行失败，可在详情里重新探索修复
         </span>
@@ -161,6 +162,23 @@
       </template>
     </el-dialog>
 
+    <!-- 共享缓存编辑：只编辑 kol_sys.json 原文，不通过用例 data 间接修改 -->
+    <el-dialog v-model="cacheEditorVisible" title="编辑共享缓存：kol_sys.json" width="760px" destroy-on-close>
+      <div class="json-editor-tip">此文件供多个用例共享。请只修改缓存值并保留合法 JSON 格式；保存后立即影响后续用例。</div>
+      <el-input
+        v-model="cacheEditorText"
+        type="textarea"
+        :rows="22"
+        spellcheck="false"
+        class="json-editor"
+        placeholder="请输入合法的 JSON 对象"
+      />
+      <template #footer>
+        <el-button @click="cacheEditorVisible = false">取消</el-button>
+        <el-button type="primary" :loading="cacheSaving" @click="onSaveCache">保存缓存</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 任务进度 -->
     <el-dialog v-model="jobVisible" :title="jobTitle" width="520px" @closed="stopPolling">
       <div class="job-steps">
@@ -229,6 +247,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { requestWithToken } from '../../common/request.js'
 import {
   fetchCases, fetchCaseExpectedJson, saveCaseExpectedJson, runCase, fetchCaseRuns, createSession,
+  fetchCache, saveCache,
   fetchSuites, createSuite, fetchSuite, updateSuite, runSuite, fetchJob,
 } from '../../api/patrol/index.js'
 
@@ -242,6 +261,9 @@ const jsonEditorText = ref('')
 const jsonEditorCase = ref(null)
 const jsonEditorTitle = ref('')
 const jsonSaving = ref(false)
+const cacheEditorVisible = ref(false)
+const cacheEditorText = ref('')
+const cacheSaving = ref(false)
 const activeSuite = ref(null)
 // 执行方式：headless 无界面（默认）/ headed 有界面，便于人工验收脚本
 const runMode = ref('headless')
@@ -308,6 +330,25 @@ async function loadCases() {
 async function loadSuites() {
   const res = await fetchSuites()
   if (res.code === 0) suites.value = res.data || []
+}
+
+async function onEditCache() {
+  const res = await fetchCache()
+  if (res.code !== 0) return ElMessage.error(res.message || '读取共享缓存失败')
+  cacheEditorText.value = JSON.stringify(res.data.content || {}, null, 2)
+  cacheEditorVisible.value = true
+}
+
+async function onSaveCache() {
+  cacheSaving.value = true
+  try {
+    const res = await saveCache(cacheEditorText.value)
+    if (res.code !== 0) return ElMessage.error(res.message || '保存共享缓存失败')
+    ElMessage.success('共享缓存已保存，后续用例将读取新内容')
+    cacheEditorVisible.value = false
+  } finally {
+    cacheSaving.value = false
+  }
 }
 
 async function onEditExpectedJson(c) {
