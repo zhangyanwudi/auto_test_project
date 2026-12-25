@@ -10,6 +10,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from apps.operate_tool.models import ZConfigCompareStat
+from apps.menu_management.models import ZMenu
 from apps.users.decorators import require_valid_token
 
 logger = logging.getLogger(__name__)
@@ -106,15 +107,14 @@ def get_daily_statistic(request):
         return _fail(str(e), 500, 500)
 
 
-# 参与首页「按菜单功能统计」的功能编码（新增功能时在此扩展）
-FEATURE_MENUS = [
-    ('case_govern', '用例管理'),
-    ('ai_helper', 'AI助手'),
-    ('mock_api', 'Mock接口'),
-    ('scheduled_task', '定时任务'),
-    ('db_table_note', '数据库备注'),
-    ('config_compare', '配置比对'),
-]
+def _get_tracked_feature_menus():
+    """返回启用且显式纳入统计的菜单；页面是否真实可渲染由前端 viewMap 保证。"""
+    return list(
+        ZMenu.objects.filter(status=1, is_usage_tracked=True)
+        .exclude(path='')
+        .order_by('sort_order', 'id')
+        .values_list('menu_code', 'menu_name')
+    )
 
 
 def _parse_time_range(request):
@@ -170,14 +170,15 @@ def feature_usage_report(request):
     except _json.JSONDecodeError:
         return _fail('请求体格式错误', 400, 400)
     menu_code = (body.get('menu_code') or '').strip()
-    menu_name = (body.get('menu_name') or '').strip()
-    if not menu_code or not menu_name:
-        return _fail('缺少 menu_code 或 menu_name', 400, 400)
+    if not menu_code:
+        return _fail('缺少 menu_code', 400, 400)
 
-    # 仅记录已纳入统计的功能编码，避免脏数据
-    allowed = {code for code, _ in FEATURE_MENUS}
-    if menu_code not in allowed:
-        return _fail('未纳入统计的功能编码', 400, 400)
+    # 仅记录启用且明确允许统计的菜单，名称由服务端菜单配置决定。
+    menu = ZMenu.objects.filter(
+        menu_code=menu_code, status=1, is_usage_tracked=True,
+    ).exclude(path='').first()
+    if not menu:
+        return _fail('该菜单未启用或未纳入统计', 400, 400)
 
     user = getattr(request, 'z_user', None)
     user_name = ''
@@ -187,7 +188,7 @@ def feature_usage_report(request):
     from apps.operate_tool.models import ZFeatureUsage
     ZFeatureUsage.objects.create(
         menu_code=menu_code,
-        menu_name=menu_name,
+        menu_name=menu.menu_name,
         user_name=user_name,
     )
     return _ok({'recorded': True}, '上报成功')
@@ -211,20 +212,24 @@ def feature_usage_statistic(request):
     if end_dt:
         qs = qs.filter(create_time__lte=end_dt)
 
-    # KPI：按功能统计次数（每次进入都算，不去重）
+    feature_menus = _get_tracked_feature_menus()
+    tracked_codes = [code for code, _ in feature_menus]
+    qs = qs.filter(menu_code__in=tracked_codes)
+
+    # KPI：按当前启用且纳入统计的菜单统计次数（每次进入都算，不去重）
     count_map = dict(
         qs.values_list('menu_code').annotate(cnt=Count('id')).values_list('menu_code', 'cnt')
     )
     kpi = [
         {'menu_code': code, 'menu_name': name, 'usage_count': count_map.get(code, 0)}
-        for code, name in FEATURE_MENUS
+        for code, name in feature_menus
     ]
     total_usage = sum(c['usage_count'] for c in kpi)
 
     # 饼图：各功能使用占比（只保留有使用的）
     distribution = [
         {'name': name, 'value': count_map.get(code, 0)}
-        for code, name in FEATURE_MENUS
+        for code, name in feature_menus
         if count_map.get(code, 0) > 0
     ]
 
@@ -240,7 +245,7 @@ def feature_usage_statistic(request):
     trend = []
     for hk in sorted(hour_map.keys()):
         row = {'hour': hk}
-        for code, _name in FEATURE_MENUS:
+        for code, _name in feature_menus:
             row[code] = hour_map[hk].get(code, 0)
         trend.append(row)
 

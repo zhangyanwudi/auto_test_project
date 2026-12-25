@@ -84,20 +84,34 @@ def send_task_result_notification(task, ok, message, detail=None, run_log_id=Non
         return
 
     detail = detail if isinstance(detail, dict) else {}
-    suite_name = str(detail.get('suite_name') or detail.get('suite_id') or '')
+    suites = detail.get('suites') if isinstance(detail.get('suites'), list) else []
     status = '成功' if ok else '失败'
     lines = [
         f'### 定时任务执行{status}',
         f'- **任务：** {getattr(task, "task_name", "")}',
-        f'- **测试套：** {suite_name or "—"}',
-        f'- **结果：** {message or status}',
+        f'- **整体结果：** {message or status}',
     ]
-    failures = detail.get('fail_msgs')
-    if isinstance(failures, list) and failures:
-        lines.append('- **失败用例：**')
-        lines.extend(f'  - {str(item)}' for item in failures[:10])
-        if len(failures) > 10:
-            lines.append(f'  - 另有 {len(failures) - 10} 个失败用例未展示')
+    if suites:
+        lines.append('- **测试套结果：**')
+        for suite in suites:
+            suite_status = '成功' if suite.get('success') else '失败'
+            suite_name = str(suite.get('suite_name') or suite.get('suite_id') or '未命名测试套')
+            lines.append(f'  - {suite.get("order", "")}. **{suite_name}：{suite_status}** — {suite.get("message", "")}')
+            failures = suite.get('fail_msgs')
+            if isinstance(failures, list) and failures:
+                lines.extend(f'    - {str(item)}' for item in failures[:5])
+                if len(failures) > 5:
+                    lines.append(f'    - 另有 {len(failures) - 5} 个失败用例未展示')
+    else:
+        suite_name = str(detail.get('suite_name') or detail.get('suite_id') or '')
+        if suite_name:
+            lines.append(f'- **测试套：** {suite_name}')
+        failures = detail.get('fail_msgs')
+        if isinstance(failures, list) and failures:
+            lines.append('- **失败用例：**')
+            lines.extend(f'  - {str(item)}' for item in failures[:10])
+            if len(failures) > 10:
+                lines.append(f'  - 另有 {len(failures) - 10} 个失败用例未展示')
     detail_url = _build_execution_url(robot, task.id, run_log_id)
     if detail_url:
         lines.extend(['', f'[点击查看本次执行详情]({detail_url})'])

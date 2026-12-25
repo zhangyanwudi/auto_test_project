@@ -1,0 +1,10 @@
+{
+  "id": "986c12004ede4bf1a2ab54ad645bce63",
+  "name": "新增活动",
+  "module": "",
+  "stop_on_fail": true,
+  "case_keys": [
+    "订单履约--活动管理--新建活动"
+  ],
+  "update_time": "2026-12-25 17:49:54"
+}

@@ -88,6 +88,7 @@ def _serialize_menu(m):
         'icon': m.icon or '',
         'sort_order': m.sort_order,
         'status': m.status,
+        'is_usage_tracked': m.is_usage_tracked,
         'create_time': m.create_time.isoformat() if m.create_time else None,
         'update_time': m.update_time.isoformat() if m.update_time else None,
     }
@@ -130,6 +131,9 @@ def menu_create(request):
         return JsonResponse({'code': 400, 'message': '菜单名称与菜单编码不能为空'}, status=400)
     if ZMenu.objects.filter(menu_code=menu_code).exists():
         return JsonResponse({'code': 400, 'message': '菜单编码已存在'}, status=400)
+    tracked_value = body.get('is_usage_tracked', False)
+    if tracked_value not in (True, False, 0, 1):
+        return JsonResponse({'code': 400, 'message': 'is_usage_tracked 须为布尔值'}, status=400)
     parent_id = body.get('parent_id')
     parent = None
     if parent_id not in (None, '', 0, '0'):
@@ -146,6 +150,7 @@ def menu_create(request):
             icon=(body.get('icon') or '').strip(),
             sort_order=int(body.get('sort_order') or 0),
             status=int(body.get('status') if body.get('status') is not None else 1),
+            is_usage_tracked=bool(tracked_value),
         )
         _link_new_menu_to_super_admin(m)
     return JsonResponse({'code': 0, 'message': '创建成功', 'data': _serialize_menu(m)})
@@ -180,6 +185,11 @@ def menu_update(request, pk):
         m.sort_order = int(body.get('sort_order') or 0)
     if 'status' in body:
         m.status = int(body.get('status'))
+    if 'is_usage_tracked' in body:
+        value = body.get('is_usage_tracked')
+        if value not in (True, False, 0, 1):
+            return JsonResponse({'code': 400, 'message': 'is_usage_tracked 须为布尔值'}, status=400)
+        m.is_usage_tracked = bool(value)
     if 'parent_id' in body:
         pid = body.get('parent_id')
         if pid is None or pid == '':

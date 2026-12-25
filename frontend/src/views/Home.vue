@@ -229,16 +229,6 @@ const FEATURE_CARD_META = {
   config_compare: { icon: SwitchButton, bg: '#f5f3ff', color: '#7c4dff' },
 }
 
-/** 各功能 menu_code -> 名称（与后端 FEATURE_MENUS 一致，埋点上报用） */
-const FEATURE_NAMES = {
-  case_govern: '用例管理',
-  ai_helper: 'AI助手',
-  mock_api: 'Mock接口',
-  scheduled_task: '定时任务',
-  db_table_note: '数据库备注',
-  config_compare: '配置比对',
-}
-
 /** KPI 卡片配置：按功能模块展示使用次数 */
 const homeStatCards = computed(() => {
   const list = homeStats.kpi || []
@@ -471,12 +461,12 @@ function startUsageTimer(menuCode) {
   clearUsageTimer()
   // timer_task 是定时任务页的兼容入口，统计统一归到 scheduled_task
   const trackedMenuCode = menuCode === 'timer_task' ? 'scheduled_task' : menuCode
-  // 仅对纳入统计的功能埋点；首页/其它页不埋
-  const meta = FEATURE_CARD_META[trackedMenuCode]
-  if (!meta) return
+  // 仅对菜单配置明确纳入统计、且当前前端有页面组件的菜单埋点。
+  const menu = sidebarMenuFlat.value.find((item) => canonicalMenuCode(item.menu_code) === trackedMenuCode)
+  if (!menu?.is_usage_tracked || !viewMap[trackedMenuCode]) return
   usageStartAt = Date.now()
   usageTimer = setTimeout(() => {
-    const name = FEATURE_NAMES[trackedMenuCode] || trackedMenuCode
+    const name = menuTitleMap.value[trackedMenuCode] || trackedMenuCode
     reportFeatureUsage(trackedMenuCode, name).catch(() => {})
   }, USAGE_THRESHOLD_MS)
 }

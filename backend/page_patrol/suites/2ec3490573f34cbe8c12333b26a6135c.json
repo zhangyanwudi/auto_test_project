@@ -1,0 +1,10 @@
+{
+  "id": "2ec3490573f34cbe8c12333b26a6135c",
+  "name": "达人上传",
+  "module": "",
+  "stop_on_fail": true,
+  "case_keys": [
+    "达人管理--上传达人--单个上传"
+  ],
+  "update_time": "2026-12-25 17:51:40"
+}

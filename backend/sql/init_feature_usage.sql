@@ -4,7 +4,7 @@
 
 CREATE TABLE IF NOT EXISTS `z_feature_usage` (
     `id`            BIGINT          NOT NULL AUTO_INCREMENT              COMMENT '自增主键',
-    `menu_code`     VARCHAR(64)     NOT NULL                            COMMENT '功能编码（case_govern/ai_helper/mock_api/scheduled_task/db_table_note/config_compare）',
+    `menu_code`     VARCHAR(64)     NOT NULL                            COMMENT '功能编码（对应 z_menu.menu_code）',
     `menu_name`     VARCHAR(128)    NOT NULL                            COMMENT '功能名称',
     `user_name`     VARCHAR(255)    NOT NULL                            COMMENT '使用人',
     `create_time`   DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '上报时间（进入满1分钟的时刻）',

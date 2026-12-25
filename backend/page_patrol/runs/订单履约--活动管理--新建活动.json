@@ -1,0 +1,13 @@
+[
+  {
+    "id": "24db1988c1ac4452a1fa16aa8dc5d315",
+    "case_key": "订单履约--活动管理--新建活动",
+    "suite_id": "986c12004ede4bf1a2ab54ad645bce63",
+    "plan_version": 1,
+    "status": "failed",
+    "message": "操作「新建活动」回放后页面未出现校验文字「auto_202612_美国_Block Blast Lite」",
+    "duration_ms": 20065,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「新建活动」：点击「活动管理」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「新建活动」：等待\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「新建活动」：点击「新建」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 4, \"text\": \"操作「新建活动」：录入「活动名称」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 5, \"text\": \"操作「新建活动」：选择「请选择主推国家」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 6, \"text\": \"操作「新建活动」：选择「请选择产品」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 7, \"text\": \"操作「新建活动」：选择日期「开始日期」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 8, \"text\": \"操作「新建活动」：选择日期「结束日期」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 9, \"text\": \"操作「新建活动」：点击「保存」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 10, \"text\": \"执行失败\", \"status\": \"failed\", \"detail\": \"操作「新建活动」回放后页面未出现校验文字「auto_202612_美国_Block Blast Lite」\"}], \"screenshot\": \"/Users/admin/Desktop/ZnYan/auto_test_project/backend/logs/page_patrol_fail_20261225_175253_auto_20261225175233.png\"}",
+    "create_time": "2026-12-25 17:52:53"
+  }
+]

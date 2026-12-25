@@ -19,6 +19,13 @@
         <el-table-column prop="menu_name" label="菜单名称" min-width="120" />
         <el-table-column prop="menu_code" label="菜单编码" min-width="120" />
         <el-table-column prop="path" label="前端路径（备注）" min-width="160" show-overflow-tooltip />
+        <el-table-column label="使用统计" width="100">
+          <template #default="{ row }">
+            <el-tag :type="row.is_usage_tracked ? 'success' : 'info'">
+              {{ row.is_usage_tracked ? '纳入' : '未纳入' }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="parent_id" label="父级ID" width="90" />
         <el-table-column prop="icon" label="图标" width="100" />
         <el-table-column prop="sort_order" label="排序" width="90" sortable />
@@ -95,6 +102,10 @@
           />
           <p class="form-item-hint">实际打开哪个页面由「菜单编码」与首页 viewMap 配置决定，此处不写不影响使用。</p>
         </el-form-item>
+        <el-form-item label="使用统计" prop="is_usage_tracked">
+          <el-switch v-model="form.is_usage_tracked" active-text="纳入统计" inactive-text="不纳入" />
+          <p class="form-item-hint">仅启用且有有效页面路由的菜单会进入首页统计。</p>
+        </el-form-item>
         <el-form-item label="父菜单ID" prop="parent_id">
           <el-input-number v-model="form.parent_id" :min="0" :controls="false" placeholder="空为顶级" />
         </el-form-item>
@@ -140,6 +151,7 @@ const form = reactive({
   icon: '',
   sort_order: 0,
   status: 1,
+  is_usage_tracked: false,
 })
 
 const rules = {
@@ -177,6 +189,7 @@ function resetForm() {
   form.icon = ''
   form.sort_order = 0
   form.status = 1
+  form.is_usage_tracked = false
 }
 
 function openDialog(row) {
@@ -190,6 +203,7 @@ function openDialog(row) {
     form.icon = row.icon || ''
     form.sort_order = row.sort_order ?? 0
     form.status = row.status
+    form.is_usage_tracked = !!row.is_usage_tracked
   }
   dialogVisible.value = true
 }
@@ -209,6 +223,7 @@ async function submitForm() {
       path: form.path,
       icon: form.icon,
       sort_order: form.sort_order,
+      is_usage_tracked: form.is_usage_tracked,
       parent_id: form.parent_id == null || form.parent_id === '' ? null : form.parent_id,
     }
     let res

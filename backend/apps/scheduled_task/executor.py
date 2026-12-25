@@ -21,7 +21,7 @@ from base_utils.time_base import format_datetime_utc8
 logger = logging.getLogger(__name__)
 
 _MAX_CAPTURE = 8000
-_MAX_DETAIL_JSON = 8000
+_MAX_DETAIL_JSON = 60000
 
 
 def build_run_result(ok: bool, message: str, detail=None) -> dict:
@@ -47,8 +47,21 @@ def _detail_to_json(detail) -> str:
         s = json.dumps(detail, ensure_ascii=False, default=_json_default)
     except (TypeError, ValueError):
         return ''
-    if len(s) > _MAX_DETAIL_JSON:
-        return s[:_MAX_DETAIL_JSON] + '...'
+    if len(s.encode('utf-8')) > _MAX_DETAIL_JSON:
+        # 保留按套的状态/汇总信息，优先移除体积较大的逐用例明细，确保写入后仍是合法 JSON。
+        compact = dict(detail) if isinstance(detail, dict) else {}
+        if isinstance(compact.get('suites'), list):
+            compact['suites'] = [
+                {key: value for key, value in suite.items() if key != 'results'}
+                if isinstance(suite, dict) else suite
+                for suite in compact['suites']
+            ]
+        if isinstance(compact.get('results'), list):
+            compact['results'] = []
+        s = json.dumps(compact, ensure_ascii=False, default=_json_default)
+    if len(s.encode('utf-8')) > _MAX_DETAIL_JSON:
+        # 极端情况下仅存简要错误，避免产生无法解析的半截 JSON。
+        s = json.dumps({'truncated': True, 'message': '执行详情过大，已省略详细内容'}, ensure_ascii=False)
     return s
 
 
@@ -332,11 +345,11 @@ def _subprocess_env():
     return env
 
 
-def _execute_suite_once(task, started):
-    """同步执行页面测试套，等待全部 case 完成后再生成定时任务结果。"""
+def _execute_one_suite(task, suite_id, started):
+    """同步执行一个页面测试套，返回该套的独立结果。"""
     from apps.patrol import file_store, services as patrol_services
 
-    suite_id = str(getattr(task, 'suite_id', '') or '').strip()
+    suite_id = str(suite_id or '').strip()
     suite = file_store.get_suite(suite_id)
     if suite is None:
         return False, '定时任务引用的页面测试套不存在', {
@@ -396,6 +409,69 @@ def _execute_suite_once(task, started):
         'allow_business_writes': bool(getattr(task, 'allow_business_writes', False)),
     }
     return success, message, detail
+
+
+def _configured_suite_ids(task):
+    raw = getattr(task, 'suite_ids', '') or ''
+    try:
+        suite_ids = json.loads(raw) if raw else []
+    except (json.JSONDecodeError, TypeError):
+        suite_ids = []
+    if not isinstance(suite_ids, list):
+        suite_ids = []
+    suite_ids = [str(item).strip() for item in suite_ids if str(item).strip()]
+    if not suite_ids and getattr(task, 'suite_id', ''):
+        suite_ids = [str(task.suite_id).strip()]
+    return list(dict.fromkeys(suite_ids))
+
+
+def _execute_suite_once(task, started):
+    """按配置顺序逐个执行测试套；单套失败不影响后续套。"""
+    suite_ids = _configured_suite_ids(task)
+    if not suite_ids:
+        return False, '测试套执行类型下未配置测试套', {
+            'execution_type': 'suite', 'suites': [], 'start_time': started,
+            'end_time': timezone.now(), 'duration_ms': 0,
+        }
+
+    suite_runs = []
+    for index, suite_id in enumerate(suite_ids, start=1):
+        suite_started = timezone.now()
+        try:
+            suite_ok, suite_message, suite_detail = _execute_one_suite(task, suite_id, suite_started)
+        except Exception as exc:  # noqa: BLE001 - 单套异常也要继续执行后续套
+            logger.exception('scheduled_task suite execution failed: suite_id=%s', suite_id)
+            suite_ok, suite_message, suite_detail = False, f'测试套执行异常：{exc}', {
+                'suite_id': suite_id, 'start_time': suite_started,
+            }
+        suite_detail = suite_detail if isinstance(suite_detail, dict) else {}
+        suite_runs.append({
+            **suite_detail,
+            'order': index,
+            'success': bool(suite_ok),
+            'message': suite_message or ('执行成功' if suite_ok else '执行失败'),
+        })
+
+    ended = timezone.now()
+    successful = sum(1 for item in suite_runs if item['success'])
+    failed = len(suite_runs) - successful
+    ok = failed == 0
+    message = f'{len(suite_runs)} 个测试套执行完成：{successful} 个成功，{failed} 个失败'
+    detail = {
+        'execution_type': 'suite',
+        'suite_count': len(suite_runs),
+        'passed_suite_count': successful,
+        'failed_suite_count': failed,
+        'suites': suite_runs,
+        # 汇总失败信息，便于机器人通知和旧版详情展示
+        'fail_msgs': [f"{item.get('suite_name') or item.get('suite_id')}: {item['message']}"
+                      for item in suite_runs if not item['success']],
+        'start_time': started,
+        'end_time': ended,
+        'duration_ms': max(0, int((ended - started).total_seconds() * 1000)),
+        'allow_business_writes': bool(getattr(task, 'allow_business_writes', False)),
+    }
+    return ok, message, detail
 
 
 def execute_task_once(task, task_file_name_override=None):

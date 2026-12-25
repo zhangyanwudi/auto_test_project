@@ -43,12 +43,39 @@ def _serialize_run_log(run_log: ZScheduledTaskRunLog):
     }
 
 
-def _validate_suite_config(suite_id, allow_business_writes):
-    if not suite_id:
-        raise ValueError('测试套执行类型下请选择测试套')
+def _normalize_suite_ids(value, legacy_suite_id=''):
+    if value is None:
+        value = [legacy_suite_id] if legacy_suite_id else []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        raise ValueError('suite_ids 须为测试套ID数组')
+    suite_ids = list(dict.fromkeys(str(item).strip() for item in value if str(item).strip()))
+    return suite_ids
+
+
+def _validate_suite_config(suite_ids, allow_business_writes):
+    if not suite_ids:
+        raise ValueError('测试套执行类型下至少选择一个测试套')
     from apps.patrol.services import validate_suite_for_execution
 
-    return validate_suite_for_execution(suite_id, confirm_effects=allow_business_writes)
+    for suite_id in suite_ids:
+        validate_suite_for_execution(suite_id, confirm_effects=allow_business_writes)
+    return suite_ids
+
+
+def _stored_suite_ids(task):
+    raw = getattr(task, 'suite_ids', '') or ''
+    try:
+        result = json.loads(raw) if raw else []
+    except (json.JSONDecodeError, TypeError):
+        result = []
+    if not isinstance(result, list):
+        result = []
+    result = [str(item).strip() for item in result if str(item).strip()]
+    if not result and getattr(task, 'suite_id', ''):
+        result = [str(task.suite_id).strip()]
+    return list(dict.fromkeys(result))
 
 
 def _validate_notification_robot(robot_id, execution_type):
@@ -62,8 +89,13 @@ def _validate_notification_robot(robot_id, execution_type):
 
 def _serialize(t: ZScheduledTask):
     execution_type = getattr(t, 'execution_type', None) or 'file'
-    suite_id = getattr(t, 'suite_id', None) or ''
-    suite = patrol_file_store.get_suite(suite_id) if execution_type == 'suite' and suite_id else None
+    suite_ids = _stored_suite_ids(t) if execution_type == 'suite' else []
+    suites = []
+    for suite_id in suite_ids:
+        suite = patrol_file_store.get_suite(suite_id)
+        suites.append({'suite_id': suite_id, 'suite_name': (suite or {}).get('name', '')})
+    suite_id = suite_ids[0] if suite_ids else ''
+    suite_name = suites[0]['suite_name'] if suites else ''
     return {
         'id': t.id,
         'task_name': t.task_name,
@@ -73,7 +105,9 @@ def _serialize(t: ZScheduledTask):
         'execution_type': execution_type,
         'task_file_name': getattr(t, 'task_file_name', None) or '',
         'suite_id': suite_id,
-        'suite_name': (suite or {}).get('name', ''),
+        'suite_name': suite_name,
+        'suite_ids': suite_ids,
+        'suites': suites,
         'allow_business_writes': bool(getattr(t, 'allow_business_writes', False)),
         'notification_robot_id': getattr(t, 'notification_robot_id', '') or '',
         'status': t.status,
@@ -141,7 +175,11 @@ def task_create(request):
     if execution_type not in ('file', 'suite', 'other'):
         return JsonResponse({'code': 400, 'message': 'execution_type 须为 file、suite 或 other'}, status=400)
     task_file_name = normalize_task_file_basename((body.get('task_file_name') or '').strip())
-    suite_id = str(body.get('suite_id') or '').strip()
+    try:
+        suite_ids = _normalize_suite_ids(body.get('suite_ids'), body.get('suite_id'))
+    except ValueError as e:
+        return JsonResponse({'code': 400, 'message': str(e)}, status=400)
+    suite_id = suite_ids[0] if suite_ids else ''
     allow_business_writes = body.get('allow_business_writes') in (True, 1, '1', 'true')
     try:
         notification_robot_id = _validate_notification_robot(body.get('notification_robot_id'), execution_type)
@@ -153,16 +191,18 @@ def task_create(request):
         if not task_file_allowed(task_file_name):
             return JsonResponse({'code': 400, 'message': '执行文件不存在或非法'}, status=400)
         suite_id = ''
+        suite_ids = []
         allow_business_writes = False
     elif execution_type == 'suite':
         try:
-            _validate_suite_config(suite_id, allow_business_writes)
+            _validate_suite_config(suite_ids, allow_business_writes)
         except ValueError as e:
             return JsonResponse({'code': 400, 'message': str(e)}, status=400)
         task_file_name = ''
     else:
         task_file_name = ''
         suite_id = ''
+        suite_ids = []
         allow_business_writes = False
     t = ZScheduledTask.objects.create(
         task_name=task_name,
@@ -172,6 +212,7 @@ def task_create(request):
         execution_type=execution_type,
         task_file_name=task_file_name,
         suite_id=suite_id,
+        suite_ids=json.dumps(suite_ids, ensure_ascii=False),
         allow_business_writes=allow_business_writes,
         notification_robot_id=notification_robot_id,
         status=int(body.get('status') if body.get('status') is not None else 1),
@@ -217,17 +258,25 @@ def task_update(request, pk):
             return JsonResponse({'code': 400, 'message': '执行文件不存在或非法'}, status=400)
         t.task_file_name = name
         t.suite_id = ''
+        t.suite_ids = '[]'
         t.allow_business_writes = False
         t.notification_robot_id = ''
     elif et == 'suite':
-        suite_id = str(body.get('suite_id') if body.get('suite_id') is not None else t.suite_id or '').strip()
+        try:
+            if body.get('suite_ids') is not None or body.get('suite_id') is not None:
+                suite_ids = _normalize_suite_ids(body.get('suite_ids'), body.get('suite_id'))
+            else:
+                suite_ids = _stored_suite_ids(t)
+        except ValueError as e:
+            return JsonResponse({'code': 400, 'message': str(e)}, status=400)
+        suite_id = suite_ids[0] if suite_ids else ''
         allow_business_writes = body.get('allow_business_writes')
         if allow_business_writes is None:
             allow_business_writes = bool(t.allow_business_writes)
         else:
             allow_business_writes = allow_business_writes in (True, 1, '1', 'true')
         try:
-            _validate_suite_config(suite_id, allow_business_writes)
+            _validate_suite_config(suite_ids, allow_business_writes)
         except ValueError as e:
             return JsonResponse({'code': 400, 'message': str(e)}, status=400)
         notification_robot_id = body.get('notification_robot_id')
@@ -239,10 +288,12 @@ def task_update(request, pk):
             return JsonResponse({'code': 400, 'message': str(e)}, status=400)
         t.task_file_name = ''
         t.suite_id = suite_id
+        t.suite_ids = json.dumps(suite_ids, ensure_ascii=False)
         t.allow_business_writes = allow_business_writes
     else:
         t.task_file_name = ''
         t.suite_id = ''
+        t.suite_ids = '[]'
         t.allow_business_writes = False
         t.notification_robot_id = ''
     t.task_name = task_name

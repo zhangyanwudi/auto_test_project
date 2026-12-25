@@ -19,7 +19,8 @@ class ZScheduledTask(models.Model):
         '执行文件名', max_length=256, blank=True, default='',
         help_text='相对于 backend/task_file 目录下的文件名',
     )
-    suite_id = models.CharField('页面测试套ID', max_length=32, blank=True, default='')
+    suite_id = models.CharField('页面测试套ID（兼容旧配置）', max_length=32, blank=True, default='')
+    suite_ids = models.TextField('页面测试套ID列表JSON', blank=True, default='[]')
     allow_business_writes = models.BooleanField('允许测试套业务写入', default=False)
     notification_robot_id = models.CharField(
         '执行结果通知机器人', max_length=64, blank=True, default='',

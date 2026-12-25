@@ -54,7 +54,7 @@
               文件：{{ row.task_file_name || '—' }}
             </span>
             <span v-else-if="row.execution_type === 'suite'">
-              测试套：{{ row.suite_name || row.suite_id || '—' }}
+              测试套：{{ (row.suites || []).map((suite) => suite.suite_name || suite.suite_id).join('、') || row.suite_name || row.suite_id || '—' }}
             </span>
             <span v-else>—</span>
           </template>
@@ -179,13 +179,16 @@
             </div>
           </div>
         </el-form-item>
-        <el-form-item v-if="form.execution_type === 'suite'" label="测试套" prop="suite_id">
+        <el-form-item v-if="form.execution_type === 'suite'" label="测试套" prop="suite_ids">
           <el-select
-            v-model="form.suite_id"
+            v-model="form.suite_ids"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
             v-loading="suitesLoading"
-            placeholder="选择页面已保存的测试套"
+            placeholder="按选择顺序依次执行，可选择多个测试套"
             style="width: 100%"
-            @change="formRef?.validateField('suite_id')"
+            @change="formRef?.validateField('suite_ids')"
           >
             <el-option
               v-for="suite in suitesCache"
@@ -194,6 +197,7 @@
               :value="suite.id"
             />
           </el-select>
+          <p v-if="form.suite_ids.length" class="form-hint">执行顺序（按选择顺序）：{{ form.suite_ids.map(suiteName).join(' → ') }}</p>
           <p v-if="!suitesLoading && suitesCache.length === 0" class="form-hint">
             暂无已保存的测试套，请先在“巡检用例库”创建并保存。
           </p>
@@ -357,6 +361,30 @@
         <p class="run-result-message">
           <span class="run-result-label">返回说明：</span>{{ runResultView.message || '—' }}
         </p>
+        <template v-if="runResultView.suiteResults.length">
+          <p class="run-result-section-title">测试套执行结果（{{ runResultView.suiteResults.length }} 个）</p>
+          <div v-for="suite in runResultView.suiteResults" :key="suite.suite_id" class="scheduled-suite-result">
+            <div class="suite-case-head">
+              <el-tag size="small" :type="suite.success ? 'success' : 'danger'">{{ suite.success ? '成功' : '失败' }}</el-tag>
+              <strong>{{ suite.order }}. {{ suite.suite_name || suite.suite_id }}</strong>
+              <span>{{ suite.message }}</span>
+            </div>
+            <div v-if="suite.results?.length" class="suite-case-list">
+              <div v-for="item in suite.results" :key="item.run_id || item.case_key" class="suite-case-item">
+                <div class="suite-case-head">
+                  <el-tag size="small" :type="item.status === 'passed' ? 'success' : item.status === 'failed' ? 'danger' : 'info'">
+                    {{ item.status === 'passed' ? '通过' : item.status === 'failed' ? '失败' : '跳过' }}
+                  </el-tag>
+                  <span class="suite-case-name">{{ item.name || item.case_key }}</span>
+                  <el-button v-if="item.run_id" link type="primary" size="small" :loading="caseReportLoading" :disabled="caseReportLoading" @click="toggleCaseReport(item)">
+                    {{ selectedCaseReport?.run_id === item.run_id ? '收起步骤' : '查看步骤/截图' }}
+                  </el-button>
+                </div>
+                <div v-if="item.message" class="suite-case-message">{{ item.message }}</div>
+              </div>
+            </div>
+          </div>
+        </template>
         <template v-if="runResultView.metaText">
           <p class="run-result-section-title">
             运行环境
@@ -413,39 +441,39 @@
               <div v-if="item.message" class="suite-case-message">{{ item.message }}</div>
             </div>
           </div>
-          <div v-if="selectedCaseReport" class="suite-case-report">
-            <div class="suite-case-report-title">
-              {{ selectedCaseReport.name || selectedCaseReport.case_key }} · 执行步骤
-            </div>
-            <div v-if="selectedCaseReport.steps?.length" class="suite-step-list">
-              <div
-                v-for="(step, index) in selectedCaseReport.steps"
-                :key="step.seq || index"
-                class="suite-step-row"
-                :class="{ failed: step.status === 'failed' }"
-              >
-                <span class="suite-step-seq">{{ step.seq || index + 1 }}</span>
-                <div class="suite-step-content">
-                  <div class="suite-step-text">{{ step.text }}</div>
-                  <div v-if="step.detail" class="suite-step-detail">{{ step.detail }}</div>
-                </div>
-                <el-tag size="small" :type="step.status === 'failed' ? 'danger' : 'success'">
-                  {{ step.status === 'failed' ? '失败' : '成功' }}
-                </el-tag>
-              </div>
-            </div>
-            <el-empty v-else description="该用例没有步骤记录" :image-size="48" />
-            <template v-if="caseReportShotUrl">
-              <p class="run-result-section-title">失败现场截图</p>
-              <el-image
-                :src="caseReportShotUrl"
-                :preview-src-list="[caseReportShotUrl]"
-                fit="contain"
-                class="suite-case-shot"
-              />
-            </template>
-          </div>
         </template>
+        <div v-if="selectedCaseReport" class="suite-case-report">
+          <div class="suite-case-report-title">
+            {{ selectedCaseReport.name || selectedCaseReport.case_key }} · 执行步骤
+          </div>
+          <div v-if="selectedCaseReport.steps?.length" class="suite-step-list">
+            <div
+              v-for="(step, index) in selectedCaseReport.steps"
+              :key="step.seq || index"
+              class="suite-step-row"
+              :class="{ failed: step.status === 'failed' }"
+            >
+              <span class="suite-step-seq">{{ step.seq || index + 1 }}</span>
+              <div class="suite-step-content">
+                <div class="suite-step-text">{{ step.text }}</div>
+                <div v-if="step.detail" class="suite-step-detail">{{ step.detail }}</div>
+              </div>
+              <el-tag size="small" :type="step.status === 'failed' ? 'danger' : 'success'">
+                {{ step.status === 'failed' ? '失败' : '成功' }}
+              </el-tag>
+            </div>
+          </div>
+          <el-empty v-else description="该用例没有步骤记录" :image-size="48" />
+          <template v-if="caseReportShotUrl">
+            <p class="run-result-section-title">失败现场截图</p>
+            <el-image
+              :src="caseReportShotUrl"
+              :preview-src-list="[caseReportShotUrl]"
+              fit="contain"
+              class="suite-case-shot"
+            />
+          </template>
+        </div>
         <template v-if="runResultView.stdout">
           <p class="run-result-section-title">
             标准输出（{{ countTextLines(runResultView.stdout) }} 行）
@@ -521,6 +549,7 @@ const runResultView = reactive({
   successMsgs: [],
   failMsgs: [],
   caseResults: [],
+  suiteResults: [],
   stdout: '',
   stderr: '',
 })
@@ -577,7 +606,7 @@ const filteredList = computed(() => list.value.filter((row) => rowMatchesTaskSea
 const form = reactive({
   execution_type: 'file',
   task_file_name: '',
-  suite_id: '',
+  suite_ids: [],
   allow_business_writes: false,
   notification_robot_id: '',
   task_name: '',
@@ -621,14 +650,14 @@ const rules = {
       trigger: 'change',
     },
   ],
-  suite_id: [
+  suite_ids: [
     {
       validator(_rule, value, callback) {
-        if (form.execution_type !== 'suite' || (value && String(value).trim())) {
+        if (form.execution_type !== 'suite' || (Array.isArray(value) && value.length > 0)) {
           callback()
           return
         }
-        callback(new Error('请选择测试套'))
+        callback(new Error('至少选择一个测试套'))
       },
       trigger: 'change',
     },
@@ -743,7 +772,7 @@ function resetForm() {
   editingId.value = null
   form.execution_type = 'file'
   form.task_file_name = ''
-  form.suite_id = ''
+  form.suite_ids = []
   form.allow_business_writes = false
   form.notification_robot_id = ''
   form.task_name = ''
@@ -769,13 +798,13 @@ function onExecutionTypeChange() {
     formRef.value?.validateField('task_file_name')
   }
   if (form.execution_type !== 'suite') {
-    form.suite_id = ''
+    form.suite_ids = []
     form.allow_business_writes = false
     form.notification_robot_id = ''
   } else {
     loadSuitesIntoCache()
     loadNotificationRobots()
-    formRef.value?.validateField('suite_id')
+    formRef.value?.validateField('suite_ids')
   }
 }
 
@@ -817,6 +846,11 @@ async function loadTaskFilesIntoCache() {
   } finally {
     taskFilesLoading.value = false
   }
+}
+
+function suiteName(suiteId) {
+  const suite = suitesCache.value.find((item) => String(item.id) === String(suiteId))
+  return suite?.name || String(suiteId)
 }
 
 function onFileSelected() {
@@ -864,7 +898,7 @@ function openEditDialog(row) {
   editingId.value = row.id
   form.execution_type = ['file', 'suite', 'other'].includes(row.execution_type) ? row.execution_type : 'file'
   form.task_file_name = row.task_file_name || ''
-  form.suite_id = row.suite_id || ''
+  form.suite_ids = Array.isArray(row.suite_ids) && row.suite_ids.length ? [...row.suite_ids] : (row.suite_id ? [row.suite_id] : [])
   form.allow_business_writes = Boolean(row.allow_business_writes)
   form.notification_robot_id = row.notification_robot_id || ''
   form.task_name = row.task_name
@@ -908,7 +942,7 @@ async function submitForm() {
       cron_expression: cron,
       execution_type: form.execution_type,
       task_file_name: form.execution_type === 'file' ? String(form.task_file_name || '').trim() : '',
-      suite_id: form.execution_type === 'suite' ? String(form.suite_id || '').trim() : '',
+      suite_ids: form.execution_type === 'suite' ? [...form.suite_ids] : [],
       allow_business_writes: form.execution_type === 'suite' && form.allow_business_writes,
       notification_robot_id: form.execution_type === 'suite' ? form.notification_robot_id : '',
     }
@@ -920,7 +954,7 @@ async function submitForm() {
         cron_expression: payload.cron_expression,
         execution_type: payload.execution_type,
         task_file_name: payload.task_file_name,
-        suite_id: payload.suite_id,
+        suite_ids: payload.suite_ids,
         allow_business_writes: payload.allow_business_writes,
         notification_robot_id: payload.notification_robot_id,
       })
@@ -945,7 +979,7 @@ function isRunNowDisabled(row) {
   const type = row.execution_type || 'file'
   if (type === 'other') return true
   if (type === 'file' && !(row.task_file_name || '').trim()) return true
-  if (type === 'suite' && !(row.suite_id || '').trim()) return true
+  if (type === 'suite' && !(Array.isArray(row.suite_ids) ? row.suite_ids.length : row.suite_id)) return true
   if (row.is_running === true) return true
   return false
 }
@@ -988,7 +1022,8 @@ function fillRunResultView(row, runResult) {
   runResultView.metaText = meta.join('\n')
   runResultView.successMsgs = _asMsgList(d.success_msgs)
   runResultView.failMsgs = _asMsgList(d.fail_msgs)
-  runResultView.caseResults = Array.isArray(d.results) ? d.results : []
+  runResultView.suiteResults = Array.isArray(d.suites) ? d.suites : []
+  runResultView.caseResults = runResultView.suiteResults.length ? [] : (Array.isArray(d.results) ? d.results : [])
   clearCaseReport()
   runResultView.stdout = String(d.stdout || '').trim()
   runResultView.stderr = String(d.stderr || '').trim()
@@ -1436,6 +1471,8 @@ onUnmounted(() => {
   margin-right: 4px;
 }
 
+.scheduled-suite-result { margin: 0 0 12px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; }
+.scheduled-suite-result > .suite-case-head > span { color: var(--el-text-color-secondary); overflow-wrap: anywhere; }
 .suite-case-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .suite-case-item { padding: 9px 11px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; }
 .suite-case-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
