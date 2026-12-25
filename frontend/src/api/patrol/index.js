@@ -110,10 +110,10 @@ export async function fetchCaseExpectedJson(id) {
   return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/expected-json/`))
 }
 
-export async function saveCaseExpectedJson(id, content) {
+export async function saveCaseExpectedJson(id, dataText) {
   return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/expected-json/`, {
     method: 'PUT',
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ data: dataText }),
   }))
 }
 

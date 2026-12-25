@@ -61,7 +61,6 @@
           </template>
         </el-table-column>
         <el-table-column prop="module" label="模块" width="120" show-overflow-tooltip />
-        <el-table-column prop="step_count" label="步骤数" width="90" />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTag(row)">{{ statusText(row) }}</el-tag>
@@ -147,13 +146,14 @@
 
     <!-- 直接编辑 case 脚本关联的示例数据 JSON -->
     <el-dialog v-model="jsonEditorVisible" :title="`编辑用例数据：${jsonEditorTitle}`" width="760px" destroy-on-close>
+      <div class="json-editor-tip">这里只能修改页面录入数据（operation.data）；操作步骤、定位方式和校验规则由用例维护，不支持在这里编辑。</div>
       <el-input
         v-model="jsonEditorText"
         type="textarea"
         :rows="22"
         spellcheck="false"
         class="json-editor"
-        placeholder="请输入合法 JSON"
+        placeholder="请输入合法的数据 JSON 对象"
       />
       <template #footer>
         <el-button @click="jsonEditorVisible = false">取消</el-button>
@@ -315,7 +315,7 @@ async function onEditExpectedJson(c) {
   if (res.code !== 0) return ElMessage.error(res.message || '读取预期 JSON 失败')
   jsonEditorCase.value = c
   jsonEditorTitle.value = `${c.name}（${res.data.file_name}）`
-  jsonEditorText.value = JSON.stringify(res.data.content, null, 2)
+  jsonEditorText.value = JSON.stringify(res.data.data, null, 2)
   jsonEditorVisible.value = true
 }
 
@@ -325,7 +325,7 @@ async function onSaveExpectedJson() {
   try {
     const res = await saveCaseExpectedJson(jsonEditorCase.value.id, jsonEditorText.value)
     if (res.code !== 0) return ElMessage.error(res.message || '保存失败')
-    ElMessage.success('预期 JSON 已保存，后续执行将使用新内容')
+    ElMessage.success('用例数据已保存，后续执行将使用新数据')
     jsonEditorVisible.value = false
   } finally {
     jsonSaving.value = false
@@ -556,6 +556,7 @@ onUnmounted(stopPolling)
 /* ── 用例表格 ── */
 .case-body { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px; gap: 10px; overflow-y: auto; }
 .warn-tip { font-size: 12px; color: #b88230; background: #fdf6ec; padding: 3px 10px; border-radius: 4px; }
+.json-editor-tip { margin-bottom: 10px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; }
 .json-editor :deep(textarea) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; }
 .patrol-page :deep(.el-table__row) { cursor: pointer; }
 

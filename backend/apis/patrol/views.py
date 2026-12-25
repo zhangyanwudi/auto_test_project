@@ -457,58 +457,69 @@ def _case_expected_json_path(case_key):
 @require_http_methods(['GET', 'PUT'])
 @require_valid_token
 def case_expected_json(request, case_key):
-    """直接读取或保存 case 脚本关联的示例 JSON 文件。"""
+    """仅读取或保存用例目标 operation.data，操作步骤与校验规则保持服务端原样。"""
     try:
         path = _case_expected_json_path(case_key)
+        resolved = file_store.resolve_case(case_key)
+        if not resolved:
+            raise ValueError('用例不存在')
+        case, mod = resolved
     except Exception as e:  # noqa: BLE001 - 用例脚本元数据异常需返回可读错误
         return _err(str(e), 400)
 
     if request.method == 'GET':
         try:
             with open(path, encoding='utf-8') as f:
-                data = json.load(f)
-        except (OSError, ValueError) as e:
-            return _err(f'读取预期 JSON 失败：{e}', 400)
-        return _ok({'content': data, 'file_name': os.path.basename(path)})
+                document = json.load(f)
+            operation = (((document.get('pages') or {}).get(case.page) or {}).get('operations') or {}).get(
+                case.operation)
+            if not isinstance(operation, dict) or not isinstance(operation.get('data'), dict):
+                raise ValueError('用例没有可编辑的 data 数据对象')
+        except (OSError, ValueError, AttributeError) as e:
+            return _err(f'读取用例数据失败：{e}', 400)
+        return _ok({'data': operation['data'], 'file_name': os.path.basename(path)})
 
     if len(request.body) > 1024 * 1024:
-        return _err('JSON 文件不能超过 1 MiB')
+        return _err('用例数据不能超过 1 MiB')
     body = _body(request)
-    content = body.get('content') if body else None
+    content = body.get('data') if body else None
     if not isinstance(content, str):
-        return _err('content 必须是 JSON 文本')
+        return _err('data 必须是 JSON 文本')
     try:
-        data = json.loads(content, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f'非法数值：{value}')))
+        edited_data = json.loads(
+            content, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f'非法数值：{value}')))
+        if not isinstance(edited_data, dict):
+            raise ValueError('data 必须是 JSON 对象')
+        with open(path, encoding='utf-8') as f:
+            document = json.load(f)
+        operation = (((document.get('pages') or {}).get(case.page) or {}).get('operations') or {}).get(
+            case.operation)
+        if not isinstance(operation, dict) or not isinstance(operation.get('data'), dict):
+            raise ValueError('用例没有可编辑的 data 数据对象')
+        operation['data'] = edited_data
+
+        # 仅用服务端原有步骤与规则验证整体用例；客户端无法覆盖这些执行定义。
         from page_patrol import patrol_core
-        resolved = file_store.resolve_case(case_key)
-        if not resolved:
-            raise ValueError('用例不存在')
-        case, mod = resolved
-        if not isinstance(data, dict) or not isinstance(data.get('pages'), dict) or not data.get('module'):
-            raise ValueError('模块 JSON 需要包含 module 与 pages 对象')
-        validation_data = json.loads(json.dumps(data))
+        from apps.case_govern.case_runner import node_cache
+        validation_data = json.loads(json.dumps(document))
         target = getattr(mod, 'TARGET', '')
-        inputs = {}
-        if target and '--' in target:
-            _page_name, op_name = target.rsplit('--', 1)
-            operation = next((ops.get(op_name) for page_data in validation_data['pages'].values()
-                              for ops in [page_data.get('operations') or {}] if op_name in ops), {})
-            from page_patrol import patrol_core
-            from apps.case_govern.case_runner import node_cache
-            for input_name in node_cache.required_inputs(operation.get('steps') or []):
-                inputs[input_name] = 'validation'
+        target_operation = (((validation_data.get('pages') or {}).get(case.page) or {}).get('operations') or {}).get(
+            case.operation) or {}
+        inputs = {name: 'validation' for name in node_cache.required_inputs(target_operation.get('steps') or [])}
         validation_data['run'] = {'target': target, 'inputs': inputs, 'filters': {}}
         _plan, errors = patrol_core.validate(validation_data)
         if errors:
-            raise ValueError('数据校验失败：' + '；'.join(errors))
-    except Exception as e:  # noqa: BLE001 - build() 的业务校验错误反馈给编辑器
-        return _err(f'JSON 内容不合法：{e}')
+            raise ValueError('用例校验失败：' + '；'.join(errors))
+        # 检查完整文件仍可安全序列化，执行定义来自磁盘原文，只更新 data 节点。
+        json.dumps(document, ensure_ascii=False, allow_nan=False)
+    except Exception as e:  # noqa: BLE001 - 数据格式或用例校验错误反馈给编辑器
+        return _err(f'用例数据不合法：{e}')
 
     import tempfile
     try:
         with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=os.path.dirname(path),
                                          prefix='.expected_', suffix='.tmp', delete=False) as f:
-            json.dump(data, f, ensure_ascii=False, indent=2, allow_nan=False)
+            json.dump(document, f, ensure_ascii=False, indent=2, allow_nan=False)
             f.write('\n')
             temp_path = f.name
         os.replace(temp_path, path)
@@ -518,8 +529,8 @@ def case_expected_json(request, case_key):
                 os.remove(temp_path)
         except OSError:
             pass
-        return _err(f'保存预期 JSON 失败：{e}', 500)
-    return _ok({'file_name': os.path.basename(path)}, '预期 JSON 已保存')
+        return _err(f'保存用例数据失败：{e}', 500)
+    return _ok({'file_name': os.path.basename(path)}, '用例数据已保存')
 
 
 @csrf_exempt
