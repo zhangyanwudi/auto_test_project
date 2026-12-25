@@ -18,6 +18,7 @@ from apis.case_govern.views import _current_user_name
 from apps.patrol import projects, services
 from apps.patrol.models import ZPatrolSession
 from apps.patrol import file_store
+from apps.scheduled_task.models import ZScheduledTask
 from apps.users.decorators import require_valid_token
 from base_utils.time_base import format_datetime_utc8
 
@@ -743,6 +744,13 @@ def suite_detail(request, pk):
         _, items = services.suite_detail(pk)
         return _ok(_suite_json(suite, items))
     if request.method == 'DELETE':
+        linked_tasks = list(
+            ZScheduledTask.objects.filter(execution_type='suite', suite_id=pk)
+            .order_by('id').values_list('task_name', flat=True)
+        )
+        if linked_tasks:
+            task_names = '、'.join(str(name) for name in linked_tasks)
+            return _err(f'该测试套已被定时任务引用，不能删除。关联任务：{task_names}')
         file_store.delete_suite(pk)
         return _ok(None, '已删除')
     body = _body(request) or {}

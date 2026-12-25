@@ -109,6 +109,8 @@
         <div v-if="activeSuite" class="suite-editor">
           <div class="suite-head">
             <span class="suite-name">{{ activeSuite.name }}</span>
+            <el-button link size="small" @click="onRenameSuite">修改名称</el-button>
+            <el-button link size="small" type="danger" @click="onDeleteSuite">删除测试套</el-button>
             <el-switch
               v-model="activeSuite.stop_on_fail"
               size="small"
@@ -248,7 +250,7 @@ import { requestWithToken } from '../../common/request.js'
 import {
   fetchCases, fetchCaseExpectedJson, saveCaseExpectedJson, runCase, fetchCaseRuns, createSession,
   fetchCache, saveCache,
-  fetchSuites, createSuite, fetchSuite, updateSuite, runSuite, fetchJob,
+  fetchSuites, createSuite, fetchSuite, updateSuite, deleteSuite, runSuite, fetchJob,
 } from '../../api/patrol/index.js'
 
 const tab = ref('cases')
@@ -437,6 +439,43 @@ async function onCreate() {
 async function selectSuite(id) {
   const res = await fetchSuite(id)
   if (res.code === 0) activeSuite.value = res.data
+}
+
+async function onRenameSuite() {
+  if (!activeSuite.value) return
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '改名不会影响按测试套 ID 关联的定时任务；若有脚本通过名称调用，请同步更新脚本中的名称。',
+      '修改测试套名称',
+      { inputValue: activeSuite.value.name, inputValidator: (value) => !!value.trim() || '名称不能为空' },
+    )
+    const res = await updateSuite(activeSuite.value.id, { name: value.trim() })
+    if (res.code !== 0) return ElMessage.error(res.message || '修改名称失败')
+    ElMessage.success('测试套名称已修改')
+    await loadSuites()
+    await selectSuite(activeSuite.value.id)
+  } catch (_) {
+    // 用户取消
+  }
+}
+
+async function onDeleteSuite() {
+  if (!activeSuite.value) return
+  const suite = activeSuite.value
+  try {
+    await ElMessageBox.confirm(
+      `确定删除测试套「${suite.name}」吗？若该测试套已被定时任务引用，系统将禁止删除并提示关联任务。`,
+      '删除测试套',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+    const res = await deleteSuite(suite.id)
+    if (res.code !== 0) return ElMessage.error(res.message || '删除失败')
+    ElMessage.success('测试套已删除')
+    activeSuite.value = null
+    await loadSuites()
+  } catch (_) {
+    // 用户取消或请求异常
+  }
 }
 
 async function saveSuite() {
