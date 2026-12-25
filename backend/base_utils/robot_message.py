@@ -33,13 +33,18 @@ class RobotMessage():
     def _request_message(self, message):
         """发送消息"""
         # 发送 POST 请求
-        response = requests.post(self.webhook_url, data=json.dumps(message),
-                                 headers={'Content-Type': 'application/json'})
-        # 打印响应
-        if response.json()["errcode"] == 0:
+        response = requests.post(
+            self.webhook_url,
+            data=json.dumps(message),
+            headers={'Content-Type': 'application/json'},
+            timeout=10,
+        )
+        response.raise_for_status()
+        result = response.json()
+        if isinstance(result, dict) and result.get('errcode') == 0:
             logger.debug("消息发送成功")
             return True
-        logger.debug(f"消息发送失败：{response['msg']}")
+        logger.warning("消息发送失败：%s", result.get('errmsg', '未知错误') if isinstance(result, dict) else '响应格式错误')
         return False
 
 
@@ -64,6 +69,17 @@ class RobotMessage():
                     }
                 ]
             }
+        }
+        return self._request_message(message)
+
+    def send_markdown_message(self, title, text_message):
+        """发送 Markdown 消息，支持可点击的页面链接。"""
+        message = {
+            "msgtype": MessageType.MSGTYPE_MARKDOWN,
+            "markdown": {
+                "title": title,
+                "text": text_message,
+            },
         }
         return self._request_message(message)
 

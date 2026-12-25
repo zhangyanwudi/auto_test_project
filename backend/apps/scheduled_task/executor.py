@@ -98,19 +98,27 @@ def try_mark_task_running(task_id):
 
 
 def finalize_task_run(task: ZScheduledTask, ok: bool, message: str, detail=None, trigger_type=None):
-    """任务执行收尾：落结果、写日志、清除运行中标记（立即运行与定时调度共用）。"""
+    """任务执行收尾：落结果、写日志、发送可选通知并清除运行中标记。"""
+    run_log = None
     try:
         persist_task_run_result(task, ok, message, detail)
     finally:
-        persist_task_run_log(
-            task_id=task.id,
-            trigger_type=trigger_type or ZScheduledTaskRunLog.TRIGGER_MANUAL,
-            ok=ok,
-            message=message,
-            detail=detail,
-            start_time=(detail or {}).get('start_time'),
-        )
-        ZScheduledTask.objects.filter(pk=task.id).update(is_running=False)
+        try:
+            run_log = persist_task_run_log(
+                task_id=task.id,
+                trigger_type=trigger_type or ZScheduledTaskRunLog.TRIGGER_MANUAL,
+                ok=ok,
+                message=message,
+                detail=detail,
+                start_time=(detail or {}).get('start_time'),
+            )
+        finally:
+            ZScheduledTask.objects.filter(pk=task.id).update(is_running=False)
+            try:
+                from apps.scheduled_task.notification import send_task_result_notification
+                send_task_result_notification(task, ok, message, detail, run_log_id=getattr(run_log, 'id', None))
+            except Exception:  # noqa: BLE001 - 通知不得影响任务收尾
+                logger.exception('scheduled task notification dispatch failed: task_id=%s', task.id)
 
 
 def parse_stored_run_detail(raw: str):
@@ -324,6 +332,72 @@ def _subprocess_env():
     return env
 
 
+def _execute_suite_once(task, started):
+    """同步执行页面测试套，等待全部 case 完成后再生成定时任务结果。"""
+    from apps.patrol import file_store, services as patrol_services
+
+    suite_id = str(getattr(task, 'suite_id', '') or '').strip()
+    suite = file_store.get_suite(suite_id)
+    if suite is None:
+        return False, '定时任务引用的页面测试套不存在', {
+            'suite_id': suite_id, 'start_time': started,
+        }
+    try:
+        result = patrol_services.run_suite_sync(
+            suite_id,
+            headless=True,
+            confirm_effects=bool(getattr(task, 'allow_business_writes', False)),
+        )
+    except Exception as exc:  # noqa: BLE001 - 任务执行失败也要返回结构化详情供调度器落日志
+        logger.exception('scheduled_task suite execution failed: suite_id=%s', suite_id)
+        return False, f'测试套「{suite.get("name") or suite_id}」执行失败：{exc}', {
+            'suite_id': suite_id,
+            'suite_name': suite.get('name') or '',
+            'start_time': started,
+        }
+
+    results = result.get('results') or []
+    failed = [item for item in results if item.get('status') != 'passed']
+    success = bool(result.get('success')) and not failed
+    suite_name = result.get('suite_name') or suite.get('name') or suite_id
+    if success:
+        message = f'测试套「{suite_name}」全部通过（{len(results)} 个用例）'
+    else:
+        failures = [
+            f'{item.get("name") or item.get("case_key")}: {item.get("status") or "failed"}'
+            for item in failed
+        ]
+        message = f'测试套「{suite_name}」失败'
+        if failures:
+            message += '：' + '；'.join(failures)
+
+    ended = timezone.now()
+    detail = {
+        'execution_type': 'suite',
+        'suite_id': suite_id,
+        'suite_name': suite_name,
+        'patrol_job_id': result.get('job_id') or '',
+        'case_count': len(results),
+        'passed_count': sum(1 for item in results if item.get('status') == 'passed'),
+        'failed_count': len(failed),
+        'success_msgs': [
+            f'{item.get("name") or item.get("case_key")}: 通过'
+            for item in results if item.get('status') == 'passed'
+        ],
+        'fail_msgs': [
+            f'{item.get("name") or item.get("case_key")}: {item.get("status") or "failed"}'
+            + (f'（{item.get("message")}）' if item.get('message') else '')
+            for item in failed
+        ],
+        'results': results,
+        'start_time': started,
+        'end_time': ended,
+        'duration_ms': max(0, int((ended - started).total_seconds() * 1000)),
+        'allow_business_writes': bool(getattr(task, 'allow_business_writes', False)),
+    }
+    return success, message, detail
+
+
 def execute_task_once(task, task_file_name_override=None):
     """
     执行一次任务。返回 (ok: bool, message: str, detail: dict)
@@ -332,6 +406,8 @@ def execute_task_once(task, task_file_name_override=None):
     """
     started = timezone.now()
     et = (task.execution_type or 'file').strip() or 'file'
+    if et == 'suite':
+        return _execute_suite_once(task, started)
     if et != 'file':
         return False, '当前任务为「其他」类型，无可执行文件', {'start_time': started}
     raw = (task.task_file_name or '').strip()

@@ -34,11 +34,12 @@ def run_scheduled_task(task_id: int):
     if t.status != 1:
         logger.info('调度跳过：任务 id=%s code=%s 已停用', task_id, t.task_code)
         return
+    target = f'suite:{t.suite_id}' if t.execution_type == 'suite' else (t.task_file_name or '-')
     logger.info(
-        'Cron 触发执行：id=%s code=%s file=%s cron=%s',
+        'Cron 触发执行：id=%s code=%s target=%s cron=%s',
         t.id,
         t.task_code,
-        t.task_file_name,
+        target,
         t.cron_expression,
     )
     if not try_mark_task_running(t.id):
@@ -46,9 +47,16 @@ def run_scheduled_task(task_id: int):
         return
     try:
         ok, msg, detail = execute_task_once(t)
-    except Exception:
+    except Exception as exc:
         logger.exception('Cron 执行异常：id=%s code=%s', t.id, t.task_code)
-        ZScheduledTask.objects.filter(pk=t.id).update(is_running=False)
+        t = ZScheduledTask.objects.get(pk=t.id)
+        finalize_task_run(
+            t,
+            False,
+            f'任务执行异常：{exc}',
+            {'execution_type': t.execution_type, 'suite_id': t.suite_id},
+            trigger_type=ZScheduledTaskRunLog.TRIGGER_CRON,
+        )
         return
     t = ZScheduledTask.objects.get(pk=t.id)
     finalize_task_run(t, ok, msg, detail, trigger_type=ZScheduledTaskRunLog.TRIGGER_CRON)
@@ -115,12 +123,13 @@ def sync_jobs(scheduler: BackgroundScheduler):
             misfire_grace_time=300,
             coalesce=True,
         )
+        target = f'suite:{t.suite_id}' if t.execution_type == 'suite' else (t.task_file_name or '-')
         logger.info(
-            '已注册调度：id=%s code=%s cron=%s file=%s',
+            '已注册调度：id=%s code=%s cron=%s target=%s',
             t.id,
             t.task_code,
             cron,
-            t.task_file_name or '-',
+            target,
         )
 
 

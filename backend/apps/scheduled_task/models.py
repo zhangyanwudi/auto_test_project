@@ -11,13 +11,19 @@ class ZScheduledTask(models.Model):
     description = models.CharField('说明', max_length=512, blank=True, default='')
     # 例如 "30 9 * * *" 表示每天 9:30
     cron_expression = models.CharField('Cron 表达式', max_length=128)
-    # file：从 task_file 目录选择脚本；other：不绑定目录内文件
+    # file：从 task_file 目录选择脚本；suite：执行页面巡检测试套；other：不绑定目录内文件
     execution_type = models.CharField(
         '执行类型', max_length=32, default='file', db_index=True
     )
     task_file_name = models.CharField(
         '执行文件名', max_length=256, blank=True, default='',
         help_text='相对于 backend/task_file 目录下的文件名',
+    )
+    suite_id = models.CharField('页面测试套ID', max_length=32, blank=True, default='')
+    allow_business_writes = models.BooleanField('允许测试套业务写入', default=False)
+    notification_robot_id = models.CharField(
+        '执行结果通知机器人', max_length=64, blank=True, default='',
+        help_text='空值表示不发送通知；仅测试套任务使用',
     )
     status = models.SmallIntegerField('状态', default=1, help_text='1-启用 0-停用')
     is_running = models.BooleanField('是否运行中', default=False)

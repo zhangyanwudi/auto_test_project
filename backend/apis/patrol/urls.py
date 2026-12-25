@@ -24,6 +24,7 @@ urlpatterns = [
     path('cases/<str:case_key>/run/', views.case_run),
     path('cases/<str:case_key>/expected-json/', views.case_expected_json),
     path('cases/<str:case_key>/runs/', views.case_runs),
+    path('cases/<str:case_key>/runs/<str:run_id>/', views.case_run_detail),
     path('cache/', views.cache_detail),
     path('screenshot/', views.screenshot),
     # 测试套

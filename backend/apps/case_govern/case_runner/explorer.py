@@ -716,8 +716,8 @@ def _table_cell(page, column, row, normalize_required_header=False):
         if rows.count() <= int(row):
             raise ExploreError(f'表格中没有第 {int(row) + 1} 行')
     td = rows.nth(int(row)).locator('td').nth(idx)
-    # 表格较宽时需横向滚动（如「合作年月」「受众截图」在右侧）：把目标单元格滚入可视区
-    td.evaluate('el => el.scrollIntoView({block: "nearest", inline: "center"})')
+    # 表格可能被底部固定操作栏遮挡（新增母链常位于视口下方），垂直居中后再操作；同时横向居中右侧列。
+    td.evaluate('el => el.scrollIntoView({block: "center", inline: "center"})')
     page.wait_for_timeout(300)
     return td
 

@@ -549,52 +549,68 @@ def case_run(request, case_key):
     return _ok({'job_id': job_id}, '已开始执行')
 
 
+def _serialize_case_run(run):
+    try:
+        detail = json.loads(run.get('detail') or '[]')
+    except ValueError:
+        detail = []
+    if isinstance(detail, dict):
+        raw_steps = detail.get('steps') or []
+        screenshot = detail.get('screenshot') or ''
+    else:
+        raw_steps, screenshot = detail or [], ''
+    steps = []
+    for i, item in enumerate(raw_steps, 1):
+        if isinstance(item, str):
+            steps.append({'seq': i, 'text': item, 'status': 'ok', 'detail': ''})
+        elif isinstance(item, dict):
+            nested = item.get('text')
+            if isinstance(nested, str) and nested.lstrip().startswith('{'):
+                try:
+                    parsed = json.loads(nested)
+                    nested = parsed if isinstance(parsed, dict) else nested
+                except ValueError:
+                    pass
+            if isinstance(nested, dict) and 'text' in nested:
+                steps.append({
+                    **item, **nested,
+                    'seq': item.get('seq') or nested.get('seq') or i,
+                    'text': str(nested.get('text') or ''),
+                    'status': nested.get('status') or item.get('status') or 'ok',
+                    'detail': nested.get('detail') or item.get('detail') or '',
+                })
+            else:
+                steps.append(item if 'text' in item else {
+                    'seq': i, 'text': (item.get('where') or '') + services._describe_action(
+                        item.get('action'), item.get('label')),
+                    'status': 'ok' if item.get('ok') else 'failed',
+                    'detail': item.get('detail') or '',
+                })
+    return {
+        **run,
+        'steps': steps,
+        'screenshot_url': f'/api/patrol/screenshot/?path={quote(screenshot)}' if screenshot else '',
+    }
+
+
 @require_http_methods(['GET'])
 @require_valid_token
 def case_runs(request, case_key):
     if file_store.get_case(case_key) is None:
         return _err('用例文件不存在', 404)
-    out = []
-    for run in file_store.get_runs(case_key)[:30]:
-        try:
-            detail = json.loads(run.get('detail') or '[]')
-        except ValueError:
-            detail = []
-        if isinstance(detail, dict):
-            raw_steps = detail.get('steps') or []
-            screenshot = detail.get('screenshot') or ''
-        else:
-            raw_steps, screenshot = detail or [], ''
-        steps = []
-        for i, item in enumerate(raw_steps, 1):
-            if isinstance(item, str):
-                steps.append({'seq': i, 'text': item, 'status': 'ok', 'detail': ''})
-            elif isinstance(item, dict):
-                nested = item.get('text')
-                if isinstance(nested, str) and nested.lstrip().startswith('{'):
-                    try:
-                        parsed = json.loads(nested)
-                        nested = parsed if isinstance(parsed, dict) else nested
-                    except ValueError:
-                        pass
-                if isinstance(nested, dict) and 'text' in nested:
-                    steps.append({
-                        **item, **nested,
-                        'seq': item.get('seq') or nested.get('seq') or i,
-                        'text': str(nested.get('text') or ''),
-                        'status': nested.get('status') or item.get('status') or 'ok',
-                        'detail': nested.get('detail') or item.get('detail') or '',
-                    })
-                else:
-                    steps.append(item if 'text' in item else {
-                        'seq': i, 'text': (item.get('where') or '') + services._describe_action(
-                            item.get('action'), item.get('label')),
-                        'status': 'ok' if item.get('ok') else 'failed',
-                        'detail': item.get('detail') or '',
-                    })
-        out.append({**run, 'steps': steps,
-                    'screenshot_url': f'/api/patrol/screenshot/?path={quote(screenshot)}' if screenshot else ''})
-    return _ok(out)
+    return _ok([_serialize_case_run(run) for run in file_store.get_runs(case_key)[:30]])
+
+
+@require_http_methods(['GET'])
+@require_valid_token
+def case_run_detail(request, case_key, run_id):
+    """按 case_key 与 run_id 精确读取一次执行的步骤及失败截图。"""
+    if file_store.get_case(case_key) is None:
+        return _err('用例文件不存在', 404)
+    run = next((item for item in file_store.get_runs(case_key) if item.get('id') == run_id), None)
+    if run is None:
+        return _err('用例执行报告不存在或已过期', 404)
+    return _ok(_serialize_case_run(run))
 
 
 @require_http_methods(['GET'])

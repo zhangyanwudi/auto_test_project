@@ -1974,24 +1974,28 @@ def save_suite_items(suite, case_keys):
     file_store.save_suite(suite)
 
 
-def run_suite(suite_id, headless=True, confirm_effects=False):
+def validate_suite_for_execution(suite_id, confirm_effects=False):
+    """校验测试套和其中的用例，并确认是否允许执行 SAVE_ENABLED 写入步骤。"""
     suite = file_store.get_suite(suite_id)
     if suite is None:
         raise ValueError('测试套不存在')
+    case_keys = suite.get('case_keys') or []
+    if not case_keys:
+        raise ValueError(f'测试套「{suite.get("name") or suite_id}」没有用例')
     requires_confirmation = False
-    for key in suite.get('case_keys') or []:
+    for key in case_keys:
         resolved = file_store.resolve_case(str(key))
-        if resolved and getattr(resolved[1], 'SAVE_ENABLED', False):
+        if not resolved:
+            raise ValueError(f'测试套「{suite.get("name") or suite_id}」引用的用例不存在：{key}')
+        if getattr(resolved[1], 'SAVE_ENABLED', False):
             requires_confirmation = True
-            break
     if requires_confirmation and not confirm_effects:
-        raise ValueError('该测试套包含会产生真实业务变更的用例，需先确认后执行')
-    job_id = new_job('suite')
-    _spawn(_run_suite_worker, job_id, suite_id, headless)
-    return job_id
+        raise ValueError('该测试套包含 SAVE_ENABLED=True 的业务写入用例，需先授权后执行')
+    return suite
 
 
-def _run_suite_worker(job_id, suite_id, headless=True):
+def _execute_suite_cases(job_id, suite_id, headless=True):
+    """同步执行测试套用例并写入现有巡检报告；页面与定时任务共用此执行核心。"""
     suite, items = suite_detail(suite_id)
     results = []
     failed = False
@@ -2014,14 +2018,60 @@ def _run_suite_worker(job_id, suite_id, headless=True):
             emit(job_id, {'type': 'step', **failed_step})
         duration = int((time.time() - started) * 1000)
         status = 'passed' if ok else 'failed'
+        run_id = uuid.uuid4().hex
         file_store.append_run(key, {
-            'id': uuid.uuid4().hex, 'case_key': key, 'suite_id': suite_id,
+            'id': run_id, 'case_key': key, 'suite_id': suite_id,
             'plan_version': 1, 'status': status, 'message': message[:500],
             'duration_ms': duration,
             'detail': json.dumps({'steps': events, 'screenshot': screenshot}, ensure_ascii=False),
             'create_time': store.now_str(),
         })
-        results.append({'case_key': key, 'name': case.name, 'status': status, 'message': message})
+        results.append({
+            'run_id': run_id, 'case_key': key, 'name': case.name,
+            'status': status, 'message': message,
+        })
         failed = failed or not ok
     emit(job_id, {'type': 'suite-done', 'results': results})
-    update_job(job_id, status='done', stage='完成', result={'results': results})
+    return suite, results
+
+
+def _suite_results_passed(results):
+    return bool(results) and all(item.get('status') == 'passed' for item in results)
+
+
+def run_suite(suite_id, headless=True, confirm_effects=False):
+    """异步运行页面测试套，供巡检页面轮询进度。"""
+    validate_suite_for_execution(suite_id, confirm_effects=confirm_effects)
+    job_id = new_job('suite')
+    _spawn(_run_suite_worker, job_id, suite_id, headless)
+    return job_id
+
+
+def run_suite_sync(suite_id, headless=True, confirm_effects=False):
+    """同步运行页面测试套，供定时任务等待完成并获取结构化结果。"""
+    suite = validate_suite_for_execution(suite_id, confirm_effects=confirm_effects)
+    job_id = new_job('suite')
+    try:
+        _suite, results = _execute_suite_cases(job_id, suite_id, headless)
+        passed = _suite_results_passed(results)
+        result = {'results': results, 'status': 'passed' if passed else 'failed'}
+        update_job(job_id, status='done', stage='完成', result=result)
+        return {
+            'job_id': job_id, 'suite_id': suite_id, 'suite_name': suite.get('name') or '',
+            'success': passed, 'results': results,
+        }
+    except Exception as exc:  # noqa: BLE001 - 同步调用者需要拿到错误以落定时任务结果
+        update_job(job_id, status='failed', stage='失败', error=str(exc))
+        raise
+
+
+def _run_suite_worker(job_id, suite_id, headless=True):
+    try:
+        _suite, results = _execute_suite_cases(job_id, suite_id, headless)
+        passed = _suite_results_passed(results)
+        result = {'results': results, 'status': 'passed' if passed else 'failed'}
+        update_job(job_id, status='done', stage='完成', result=result)
+    except Exception as exc:  # noqa: BLE001 - 线程异常也要收敛 job 状态
+        logger.exception('巡检测试套 job 失败：%s', job_id)
+        update_job(job_id, status='failed', stage='失败', error=str(exc))
+        emit(job_id, {'type': 'error', 'message': str(exc)})

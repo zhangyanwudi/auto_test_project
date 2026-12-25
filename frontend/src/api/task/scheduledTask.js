@@ -8,6 +8,11 @@ export async function fetchTaskFileNames() {
   return res.json()
 }
 
+export async function fetchTaskNotificationRobots() {
+  const res = await requestWithToken(`${BASE}/notification_robots/`)
+  return res.json()
+}
+
 export async function fetchScheduledTaskList() {
   const res = await requestWithToken(`${BASE}/tasks/`)
   return res.json()
@@ -63,6 +68,7 @@ export async function fetchTaskRunLogs(id, params) {
   const qs = new URLSearchParams()
   if (params?.page) qs.set('page', String(params.page))
   if (params?.page_size) qs.set('page_size', String(params.page_size))
+  if (params?.log_id) qs.set('log_id', String(params.log_id))
   const query = qs.toString()
   const res = await requestWithToken(`${BASE}/tasks/${id}/logs/${query ? `?${query}` : ''}`)
   return res.json()

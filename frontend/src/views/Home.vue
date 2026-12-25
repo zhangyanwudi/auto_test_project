@@ -421,8 +421,9 @@ const viewMap = {
   icon_management: markRaw(IconManagement),
   config_compare: markRaw(ConfigCompare),
   img_recognize: markRaw(ImgRecognize),
-  /** 父级「定时任务」分组：与子项同页（el-menu-item 点才走 scheduled_task） */
+  /** 定时任务父级与子项使用相同页面；通知深链接和子菜单入口均走 scheduled_task。 */
   timer_task: markRaw(ScheduledTaskManagement),
+  scheduled_task: markRaw(ScheduledTaskManagement),
   ai_helper: markRaw(AiHelperPage),
   gp_logcat: markRaw(GpLogcat),
   mock_api: markRaw(MockApiManagement),
@@ -468,13 +469,15 @@ let usageStartAt = 0
 
 function startUsageTimer(menuCode) {
   clearUsageTimer()
+  // timer_task 是定时任务页的兼容入口，统计统一归到 scheduled_task
+  const trackedMenuCode = menuCode === 'timer_task' ? 'scheduled_task' : menuCode
   // 仅对纳入统计的功能埋点；首页/其它页不埋
-  const meta = FEATURE_CARD_META[menuCode]
+  const meta = FEATURE_CARD_META[trackedMenuCode]
   if (!meta) return
   usageStartAt = Date.now()
   usageTimer = setTimeout(() => {
-    const name = FEATURE_NAMES[menuCode] || menuCode
-    reportFeatureUsage(menuCode, name).catch(() => {})
+    const name = FEATURE_NAMES[trackedMenuCode] || trackedMenuCode
+    reportFeatureUsage(trackedMenuCode, name).catch(() => {})
   }, USAGE_THRESHOLD_MS)
 }
 

@@ -8,9 +8,9 @@
       </template>
       <p class="page-hint">
         配置基于标准 5 段 Cron；启用后由系统调度进程按表达式触发。
-        执行文件须在 stdout 最后一行返回 JSON：
+        文件任务须在 stdout 最后一行返回 JSON：
         <code>{"success": true}</code> 或
-        <code>{"success": false, "message": "失败原因"}</code>（失败时 message 必填）。
+        <code>{"success": false, "message": "失败原因"}</code>（失败时 message 必填）；测试套任务会复用巡检报告并返回套级结果。
       </p>
 
       <el-empty
@@ -48,10 +48,13 @@
         <el-table-column prop="task_name" label="任务名称" min-width="130" show-overflow-tooltip />
         <el-table-column prop="task_code" label="任务编码" min-width="120" show-overflow-tooltip />
         <el-table-column prop="cron_expression" label="Cron" min-width="120" show-overflow-tooltip />
-        <el-table-column label="执行文件" min-width="120" show-overflow-tooltip>
+        <el-table-column label="执行对象" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="(row.execution_type || 'file') === 'file'">
-              {{ row.task_file_name || '—' }}
+              文件：{{ row.task_file_name || '—' }}
+            </span>
+            <span v-else-if="row.execution_type === 'suite'">
+              测试套：{{ row.suite_name || row.suite_id || '—' }}
             </span>
             <span v-else>—</span>
           </template>
@@ -137,6 +140,7 @@
         <el-form-item label="执行类型" prop="execution_type">
           <el-radio-group v-model="form.execution_type" @change="onExecutionTypeChange">
             <el-radio label="file">文件</el-radio>
+            <el-radio label="suite">测试套</el-radio>
             <el-radio label="other">其他</el-radio>
           </el-radio-group>
         </el-form-item>
@@ -145,26 +149,78 @@
           label="执行文件"
           prop="task_file_name"
         >
-          <el-input
-            v-model="fileSearchKeyword"
-            clearable
-            placeholder="搜索文件名"
-            class="file-search"
-          />
-          <div v-loading="taskFilesLoading" class="file-list-wrap">
-            <el-empty
-              v-if="!taskFilesLoading && displayedTaskFiles.length === 0"
-              description="无匹配文件"
-              :image-size="48"
+          <div ref="filePickerRoot" class="file-picker-root">
+            <el-input
+              v-model="fileSearchKeyword"
+              clearable
+              placeholder="搜索文件名"
+              class="file-search"
+              @focus="filePickerVisible = true"
+              @click.stop="filePickerVisible = true"
             />
-            <el-scrollbar v-else max-height="220px">
-              <el-radio-group v-model="form.task_file_name" class="file-radio-group">
-                <div v-for="name in displayedTaskFiles" :key="name" class="file-row">
-                  <el-radio :label="name">{{ name }}</el-radio>
-                </div>
-              </el-radio-group>
-            </el-scrollbar>
-            <p v-if="fileListHint" class="file-list-hint">{{ fileListHint }}</p>
+            <div v-if="filePickerVisible" v-loading="taskFilesLoading" class="file-list-wrap" @click.stop>
+              <el-empty
+                v-if="!taskFilesLoading && displayedTaskFiles.length === 0"
+                description="无匹配文件"
+                :image-size="48"
+              />
+              <el-scrollbar v-else max-height="220px">
+                <el-radio-group
+                  v-model="form.task_file_name"
+                  class="file-radio-group"
+                  @change="onFileSelected"
+                >
+                  <div v-for="name in displayedTaskFiles" :key="name" class="file-row">
+                    <el-radio :label="name">{{ name }}</el-radio>
+                  </div>
+                </el-radio-group>
+              </el-scrollbar>
+              <p v-if="fileListHint" class="file-list-hint">{{ fileListHint }}</p>
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item v-if="form.execution_type === 'suite'" label="测试套" prop="suite_id">
+          <el-select
+            v-model="form.suite_id"
+            v-loading="suitesLoading"
+            placeholder="选择页面已保存的测试套"
+            style="width: 100%"
+            @change="formRef?.validateField('suite_id')"
+          >
+            <el-option
+              v-for="suite in suitesCache"
+              :key="suite.id"
+              :label="`${suite.name}（${suite.case_count || 0} 个用例）`"
+              :value="suite.id"
+            />
+          </el-select>
+          <p v-if="!suitesLoading && suitesCache.length === 0" class="form-hint">
+            暂无已保存的测试套，请先在“巡检用例库”创建并保存。
+          </p>
+        </el-form-item>
+        <el-form-item v-if="form.execution_type === 'suite'" label="写入授权">
+          <div>
+            <el-checkbox v-model="form.allow_business_writes">允许执行 SAVE_ENABLED 用例的业务写入</el-checkbox>
+            <p class="form-hint">定时任务无人值守；若测试套包含写入用例，需明确授权后才能创建或保存。</p>
+          </div>
+        </el-form-item>
+        <el-form-item v-if="form.execution_type === 'suite'" label="结果通知">
+          <div style="width: 100%">
+            <el-select
+              v-model="form.notification_robot_id"
+              clearable
+              placeholder="不发送通知，或选择一个机器人"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="robot in notificationRobots"
+                :key="robot.id"
+                :label="robot.name"
+                :value="robot.id"
+              />
+            </el-select>
+            <p class="form-hint">选择后，测试套每次执行成功或失败都会向该机器人发送结果；机器人凭据由后端配置管理。</p>
+            <p v-if="!robotsLoading && notificationRobots.length === 0" class="form-hint">尚未配置可用机器人，请先在后端 page_config.json 配置。</p>
           </div>
         </el-form-item>
         <el-form-item label="任务名称" prop="task_name">
@@ -328,6 +384,68 @@
           </p>
           <pre v-show="runResultSections.failMsgs" class="run-result-pre run-result-pre-err">{{ runResultView.failMsgs.join('\n') }}</pre>
         </template>
+        <template v-if="runResultView.caseResults.length">
+          <p class="run-result-section-title">
+            测试套用例报告（{{ runResultView.caseResults.length }} 个）
+          </p>
+          <div class="suite-case-list">
+            <div v-for="item in runResultView.caseResults" :key="item.run_id || item.case_key" class="suite-case-item">
+              <div class="suite-case-head">
+                <el-tag
+                  size="small"
+                  :type="item.status === 'passed' ? 'success' : item.status === 'failed' ? 'danger' : 'info'"
+                >
+                  {{ item.status === 'passed' ? '通过' : item.status === 'failed' ? '失败' : '跳过' }}
+                </el-tag>
+                <span class="suite-case-name">{{ item.name || item.case_key }}</span>
+                <el-button
+                  v-if="item.run_id"
+                  link
+                  type="primary"
+                  size="small"
+                  :loading="caseReportLoading"
+                  :disabled="caseReportLoading"
+                  @click="toggleCaseReport(item)"
+                >
+                  {{ selectedCaseReport?.run_id === item.run_id ? '收起步骤' : '查看步骤/截图' }}
+                </el-button>
+              </div>
+              <div v-if="item.message" class="suite-case-message">{{ item.message }}</div>
+            </div>
+          </div>
+          <div v-if="selectedCaseReport" class="suite-case-report">
+            <div class="suite-case-report-title">
+              {{ selectedCaseReport.name || selectedCaseReport.case_key }} · 执行步骤
+            </div>
+            <div v-if="selectedCaseReport.steps?.length" class="suite-step-list">
+              <div
+                v-for="(step, index) in selectedCaseReport.steps"
+                :key="step.seq || index"
+                class="suite-step-row"
+                :class="{ failed: step.status === 'failed' }"
+              >
+                <span class="suite-step-seq">{{ step.seq || index + 1 }}</span>
+                <div class="suite-step-content">
+                  <div class="suite-step-text">{{ step.text }}</div>
+                  <div v-if="step.detail" class="suite-step-detail">{{ step.detail }}</div>
+                </div>
+                <el-tag size="small" :type="step.status === 'failed' ? 'danger' : 'success'">
+                  {{ step.status === 'failed' ? '失败' : '成功' }}
+                </el-tag>
+              </div>
+            </div>
+            <el-empty v-else description="该用例没有步骤记录" :image-size="48" />
+            <template v-if="caseReportShotUrl">
+              <p class="run-result-section-title">失败现场截图</p>
+              <el-image
+                :src="caseReportShotUrl"
+                :preview-src-list="[caseReportShotUrl]"
+                fit="contain"
+                class="suite-case-shot"
+              />
+            </template>
+          </div>
+        </template>
         <template v-if="runResultView.stdout">
           <p class="run-result-section-title">
             标准输出（{{ countTextLines(runResultView.stdout) }} 行）
@@ -356,12 +474,14 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed, watch } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
+import { requestWithToken } from '../../common/request.js'
 import {
   fetchScheduledTaskList,
   fetchTaskFileNames,
+  fetchTaskNotificationRobots,
   fetchTaskRunLogs,
   createScheduledTask,
   updateScheduledTask,
@@ -369,6 +489,7 @@ import {
   deleteScheduledTask,
   runScheduledTaskNow,
 } from '../../api/task/scheduledTask.js'
+import { fetchCaseRun, fetchSuites } from '../../api/patrol/index.js'
 
 const TASK_FILE_DISPLAY_LIMIT = 100
 
@@ -399,6 +520,7 @@ const runResultView = reactive({
   metaText: '',
   successMsgs: [],
   failMsgs: [],
+  caseResults: [],
   stdout: '',
   stderr: '',
 })
@@ -410,6 +532,9 @@ const runResultSections = reactive({
   stdout: false,
   stderr: false,
 })
+const selectedCaseReport = ref(null)
+const caseReportLoading = ref(false)
+const caseReportShotUrl = ref('')
 
 const runLogsVisible = ref(false)
 const runLogsLoading = ref(false)
@@ -436,6 +561,7 @@ function rowMatchesTaskSearch(row) {
     row.description,
     row.cron_expression,
     row.task_file_name,
+    row.suite_name,
     row.execution_type,
     row.last_run_time,
     row.last_run_message,
@@ -451,6 +577,9 @@ const filteredList = computed(() => list.value.filter((row) => rowMatchesTaskSea
 const form = reactive({
   execution_type: 'file',
   task_file_name: '',
+  suite_id: '',
+  allow_business_writes: false,
+  notification_robot_id: '',
   task_name: '',
   task_code: '',
   description: '',
@@ -466,6 +595,12 @@ const form = reactive({
 const taskFilesCache = ref([])
 const taskFilesLoading = ref(false)
 const fileSearchKeyword = ref('')
+const filePickerVisible = ref(false)
+const filePickerRoot = ref(null)
+const suitesCache = ref([])
+const suitesLoading = ref(false)
+const notificationRobots = ref([])
+const robotsLoading = ref(false)
 
 const rules = {
   task_name: [{ required: true, message: '请输入任务名称', trigger: 'blur' }],
@@ -482,6 +617,18 @@ const rules = {
           return
         }
         callback()
+      },
+      trigger: 'change',
+    },
+  ],
+  suite_id: [
+    {
+      validator(_rule, value, callback) {
+        if (form.execution_type !== 'suite' || (value && String(value).trim())) {
+          callback()
+          return
+        }
+        callback(new Error('请选择测试套'))
       },
       trigger: 'change',
     },
@@ -596,6 +743,9 @@ function resetForm() {
   editingId.value = null
   form.execution_type = 'file'
   form.task_file_name = ''
+  form.suite_id = ''
+  form.allow_business_writes = false
+  form.notification_robot_id = ''
   form.task_name = ''
   form.task_code = ''
   form.description = ''
@@ -606,15 +756,50 @@ function resetForm() {
   form.custom_cron = '0 0 * * *'
   form.status = 1
   fileSearchKeyword.value = ''
+  filePickerVisible.value = false
 }
 
 function onExecutionTypeChange() {
   if (form.execution_type !== 'file') {
     form.task_file_name = ''
     fileSearchKeyword.value = ''
+    filePickerVisible.value = false
   } else {
     loadTaskFilesIntoCache()
     formRef.value?.validateField('task_file_name')
+  }
+  if (form.execution_type !== 'suite') {
+    form.suite_id = ''
+    form.allow_business_writes = false
+    form.notification_robot_id = ''
+  } else {
+    loadSuitesIntoCache()
+    loadNotificationRobots()
+    formRef.value?.validateField('suite_id')
+  }
+}
+
+async function loadNotificationRobots() {
+  robotsLoading.value = true
+  try {
+    const res = await fetchTaskNotificationRobots()
+    notificationRobots.value = res.code === 0 && Array.isArray(res.data) ? res.data : []
+  } catch {
+    notificationRobots.value = []
+  } finally {
+    robotsLoading.value = false
+  }
+}
+
+async function loadSuitesIntoCache() {
+  suitesLoading.value = true
+  try {
+    const res = await fetchSuites()
+    suitesCache.value = res.code === 0 && Array.isArray(res.data) ? res.data : []
+  } catch {
+    suitesCache.value = []
+  } finally {
+    suitesLoading.value = false
   }
 }
 
@@ -634,11 +819,25 @@ async function loadTaskFilesIntoCache() {
   }
 }
 
+function onFileSelected() {
+  filePickerVisible.value = false
+  formRef.value?.validateField('task_file_name')
+}
+
+function onDocumentClick(event) {
+  if (filePickerVisible.value && !filePickerRoot.value?.contains(event.target)) {
+    filePickerVisible.value = false
+  }
+}
+
 watch(
   () => dialogVisible.value,
   (visible) => {
-    if (visible && form.execution_type === 'file') {
-      loadTaskFilesIntoCache()
+    if (!visible) return
+    if (form.execution_type === 'file') loadTaskFilesIntoCache()
+    if (form.execution_type === 'suite') {
+      loadSuitesIntoCache()
+      loadNotificationRobots()
     }
   },
 )
@@ -663,8 +862,11 @@ function openCreateDialog() {
 function openEditDialog(row) {
   resetForm()
   editingId.value = row.id
-  form.execution_type = row.execution_type === 'other' ? 'other' : 'file'
+  form.execution_type = ['file', 'suite', 'other'].includes(row.execution_type) ? row.execution_type : 'file'
   form.task_file_name = row.task_file_name || ''
+  form.suite_id = row.suite_id || ''
+  form.allow_business_writes = Boolean(row.allow_business_writes)
+  form.notification_robot_id = row.notification_robot_id || ''
   form.task_name = row.task_name
   form.task_code = row.task_code
   form.description = row.description || ''
@@ -705,8 +907,10 @@ async function submitForm() {
       description: form.description.trim(),
       cron_expression: cron,
       execution_type: form.execution_type,
-      task_file_name:
-        form.execution_type === 'file' ? String(form.task_file_name || '').trim() : '',
+      task_file_name: form.execution_type === 'file' ? String(form.task_file_name || '').trim() : '',
+      suite_id: form.execution_type === 'suite' ? String(form.suite_id || '').trim() : '',
+      allow_business_writes: form.execution_type === 'suite' && form.allow_business_writes,
+      notification_robot_id: form.execution_type === 'suite' ? form.notification_robot_id : '',
     }
     let res
     if (editingId.value) {
@@ -716,6 +920,9 @@ async function submitForm() {
         cron_expression: payload.cron_expression,
         execution_type: payload.execution_type,
         task_file_name: payload.task_file_name,
+        suite_id: payload.suite_id,
+        allow_business_writes: payload.allow_business_writes,
+        notification_robot_id: payload.notification_robot_id,
       })
     } else {
       res = await createScheduledTask({ ...payload, status: form.status })
@@ -735,8 +942,10 @@ async function submitForm() {
 }
 
 function isRunNowDisabled(row) {
-  if ((row.execution_type || 'file') !== 'file') return true
-  if (!(row.task_file_name || '').trim()) return true
+  const type = row.execution_type || 'file'
+  if (type === 'other') return true
+  if (type === 'file' && !(row.task_file_name || '').trim()) return true
+  if (type === 'suite' && !(row.suite_id || '').trim()) return true
   if (row.is_running === true) return true
   return false
 }
@@ -779,10 +988,45 @@ function fillRunResultView(row, runResult) {
   runResultView.metaText = meta.join('\n')
   runResultView.successMsgs = _asMsgList(d.success_msgs)
   runResultView.failMsgs = _asMsgList(d.fail_msgs)
+  runResultView.caseResults = Array.isArray(d.results) ? d.results : []
+  clearCaseReport()
   runResultView.stdout = String(d.stdout || '').trim()
   runResultView.stderr = String(d.stderr || '').trim()
   // 每次切换到详情视图，重置各 section 为折叠
   Object.keys(runResultSections).forEach((k) => { runResultSections[k] = false })
+}
+
+function clearCaseReport() {
+  if (caseReportShotUrl.value) URL.revokeObjectURL(caseReportShotUrl.value)
+  caseReportShotUrl.value = ''
+  selectedCaseReport.value = null
+}
+
+async function toggleCaseReport(item) {
+  if (!item?.run_id || !item?.case_key) return
+  if (selectedCaseReport.value?.run_id === item.run_id) {
+    clearCaseReport()
+    return
+  }
+
+  clearCaseReport()
+  caseReportLoading.value = true
+  try {
+    const res = await fetchCaseRun(item.case_key, item.run_id)
+    if (res.code !== 0) {
+      ElMessage.error(res.message || '读取用例步骤报告失败')
+      return
+    }
+    selectedCaseReport.value = res.data
+    if (res.data.screenshot_url) {
+      const shot = await requestWithToken(res.data.screenshot_url)
+      if (shot.ok) caseReportShotUrl.value = URL.createObjectURL(await shot.blob())
+    }
+  } catch (e) {
+    ElMessage.error(e.message || '读取用例步骤报告失败')
+  } finally {
+    caseReportLoading.value = false
+  }
 }
 
 function toggleRunResultSection(key) {
@@ -852,6 +1096,44 @@ function onRunLogsDialogClosed() {
   runLogsPage.value = 1
   runLogsPageSize.value = 10
   runLogsTotal.value = 0
+  clearCaseReport()
+  runResultView.caseResults = []
+}
+
+async function openNotificationLinkedRun() {
+  const params = new URLSearchParams(window.location.search)
+  const taskId = Number(params.get('task_id'))
+  const runLogId = Number(params.get('run_log_id'))
+  if (!Number.isInteger(taskId) || taskId <= 0 || !Number.isInteger(runLogId) || runLogId <= 0) {
+    await loadList()
+    return
+  }
+
+  await loadList()
+  const task = list.value.find((item) => Number(item.id) === taskId)
+  if (!task) {
+    ElMessage.warning('找不到该定时任务，或当前账号无权查看')
+    return
+  }
+
+  try {
+    const res = await fetchTaskRunLogs(taskId, { log_id: runLogId })
+    if (res.code !== 0 || !res.data || typeof res.data !== 'object') {
+      ElMessage.warning(res.message || '该次执行详情不存在')
+      return
+    }
+    runLogsTaskName.value = task.task_name || ''
+    runLogsTaskId.value = taskId
+    fillRunResultView(task, {
+      success: res.data.success,
+      message: res.data.message,
+      detail: res.data.detail,
+    })
+    runLogDetailView.value = true
+    runLogsVisible.value = true
+  } catch (e) {
+    ElMessage.error(e.message || '读取执行详情失败')
+  }
 }
 
 function openRunLogDetail(runLog) {
@@ -958,7 +1240,18 @@ async function onDelete(row) {
 }
 
 onMounted(() => {
-  loadList()
+  const params = new URLSearchParams(window.location.search)
+  if (params.has('task_id') && params.has('run_log_id')) {
+    openNotificationLinkedRun()
+  } else {
+    loadList()
+  }
+  document.addEventListener('click', onDocumentClick)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', onDocumentClick)
+  clearCaseReport()
 })
 </script>
 
@@ -1052,13 +1345,17 @@ onMounted(() => {
   font-size: 14px;
 }
 
+.file-picker-root {
+  width: 100%;
+}
+
 .file-search {
   width: 100%;
-  margin-bottom: 8px;
 }
 
 .file-list-wrap {
   width: 100%;
+  margin-top: 8px;
   border: 1px solid var(--el-border-color);
   border-radius: 4px;
   padding: 8px 10px;
@@ -1120,6 +1417,8 @@ onMounted(() => {
 .run-result-task-name {
   font-weight: 600;
   color: var(--el-text-color-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .run-result-message {
@@ -1127,6 +1426,8 @@ onMounted(() => {
   font-size: 14px;
   line-height: 1.6;
   color: var(--el-text-color-regular);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -1134,6 +1435,23 @@ onMounted(() => {
   color: var(--el-text-color-secondary);
   margin-right: 4px;
 }
+
+.suite-case-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.suite-case-item { padding: 9px 11px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; }
+.suite-case-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.suite-case-name { flex: 1; min-width: 180px; font-weight: 600; overflow-wrap: anywhere; }
+.suite-case-message { margin: 6px 0 0; color: var(--el-text-color-regular); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.suite-case-report { margin: 10px 0 16px; padding: 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; }
+.suite-case-report-title { margin-bottom: 8px; font-weight: 600; }
+.suite-step-list { border: 1px solid var(--el-border-color-lighter); border-radius: 6px; overflow: hidden; }
+.suite-step-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 7px 10px; border-bottom: 1px solid var(--el-border-color-lighter); font-size: 12px; }
+.suite-step-row:last-child { border-bottom: 0; }
+.suite-step-row.failed { background: var(--el-color-danger-light-9); }
+.suite-step-seq { color: var(--el-text-color-secondary); font-family: monospace; }
+.suite-step-content { min-width: 0; }
+.suite-step-text, .suite-step-detail { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.suite-step-detail { margin-top: 3px; color: var(--el-color-danger); font-size: 11px; }
+.suite-case-shot { width: 100%; max-height: 420px; margin-bottom: 10px; }
 
 .run-result-section-title {
   display: flex;
@@ -1158,6 +1476,7 @@ onMounted(() => {
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
   background: var(--el-fill-color-light);
   border-radius: 6px;

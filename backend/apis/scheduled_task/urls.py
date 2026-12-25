@@ -3,6 +3,7 @@ from . import views
 
 urlpatterns = [
     path('task_files/', views.task_file_names),
+    path('notification_robots/', views.task_notification_robots),
     path('tasks/', views.task_list),
     path('tasks/create/', views.task_create),
     path('tasks/<int:pk>/run/', views.task_run_now),

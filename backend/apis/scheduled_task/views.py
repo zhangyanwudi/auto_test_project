@@ -20,6 +20,8 @@ from apps.scheduled_task.executor import (
     validate_cron,
 )
 from apps.scheduled_task.models import ZScheduledTask, ZScheduledTaskRunLog
+from apps.scheduled_task.notification import list_notification_robots
+from apps.patrol import file_store as patrol_file_store
 from apps.users.decorators import require_valid_token
 from base_utils.time_base import format_datetime_utc8
 
@@ -41,15 +43,39 @@ def _serialize_run_log(run_log: ZScheduledTaskRunLog):
     }
 
 
+def _validate_suite_config(suite_id, allow_business_writes):
+    if not suite_id:
+        raise ValueError('测试套执行类型下请选择测试套')
+    from apps.patrol.services import validate_suite_for_execution
+
+    return validate_suite_for_execution(suite_id, confirm_effects=allow_business_writes)
+
+
+def _validate_notification_robot(robot_id, execution_type):
+    robot_id = str(robot_id or '').strip()
+    if execution_type != 'suite':
+        return ''
+    if robot_id and robot_id not in {item['id'] for item in list_notification_robots()}:
+        raise ValueError('所选通知机器人不存在或未正确配置')
+    return robot_id
+
+
 def _serialize(t: ZScheduledTask):
+    execution_type = getattr(t, 'execution_type', None) or 'file'
+    suite_id = getattr(t, 'suite_id', None) or ''
+    suite = patrol_file_store.get_suite(suite_id) if execution_type == 'suite' and suite_id else None
     return {
         'id': t.id,
         'task_name': t.task_name,
         'task_code': t.task_code,
         'description': t.description or '',
         'cron_expression': t.cron_expression,
-        'execution_type': getattr(t, 'execution_type', None) or 'file',
+        'execution_type': execution_type,
         'task_file_name': getattr(t, 'task_file_name', None) or '',
+        'suite_id': suite_id,
+        'suite_name': (suite or {}).get('name', ''),
+        'allow_business_writes': bool(getattr(t, 'allow_business_writes', False)),
+        'notification_robot_id': getattr(t, 'notification_robot_id', '') or '',
         'status': t.status,
         'is_running': bool(t.is_running),
         'last_run_time': format_datetime_utc8(t.last_run_time) if t.last_run_time else None,
@@ -80,6 +106,14 @@ def task_list(request):
 @csrf_exempt
 @require_http_methods(['GET'])
 @require_valid_token
+def task_notification_robots(request):
+    """返回可选通知机器人名称和 ID，不返回任何凭据。"""
+    return JsonResponse({'code': 0, 'data': list_notification_robots()})
+
+
+@csrf_exempt
+@require_http_methods(['GET'])
+@require_valid_token
 def task_file_names(request):
     """列出 backend/task_file 目录下文件名（仅一层，不含子目录）。"""
     return JsonResponse({'code': 0, 'data': list_task_file_names()})
@@ -104,16 +138,32 @@ def task_create(request):
     if ZScheduledTask.objects.filter(task_code=task_code).exists():
         return JsonResponse({'code': 400, 'message': '任务编码已存在'}, status=400)
     execution_type = (body.get('execution_type') or 'file').strip() or 'file'
-    if execution_type not in ('file', 'other'):
-        return JsonResponse({'code': 400, 'message': 'execution_type 须为 file 或 other'}, status=400)
+    if execution_type not in ('file', 'suite', 'other'):
+        return JsonResponse({'code': 400, 'message': 'execution_type 须为 file、suite 或 other'}, status=400)
     task_file_name = normalize_task_file_basename((body.get('task_file_name') or '').strip())
+    suite_id = str(body.get('suite_id') or '').strip()
+    allow_business_writes = body.get('allow_business_writes') in (True, 1, '1', 'true')
+    try:
+        notification_robot_id = _validate_notification_robot(body.get('notification_robot_id'), execution_type)
+    except ValueError as e:
+        return JsonResponse({'code': 400, 'message': str(e)}, status=400)
     if execution_type == 'file':
         if not task_file_name:
             return JsonResponse({'code': 400, 'message': '文件执行类型下请选择执行文件'}, status=400)
         if not task_file_allowed(task_file_name):
             return JsonResponse({'code': 400, 'message': '执行文件不存在或非法'}, status=400)
+        suite_id = ''
+        allow_business_writes = False
+    elif execution_type == 'suite':
+        try:
+            _validate_suite_config(suite_id, allow_business_writes)
+        except ValueError as e:
+            return JsonResponse({'code': 400, 'message': str(e)}, status=400)
+        task_file_name = ''
     else:
         task_file_name = ''
+        suite_id = ''
+        allow_business_writes = False
     t = ZScheduledTask.objects.create(
         task_name=task_name,
         task_code=task_code,
@@ -121,6 +171,9 @@ def task_create(request):
         cron_expression=cron_expression,
         execution_type=execution_type,
         task_file_name=task_file_name,
+        suite_id=suite_id,
+        allow_business_writes=allow_business_writes,
+        notification_robot_id=notification_robot_id,
         status=int(body.get('status') if body.get('status') is not None else 1),
     )
     return JsonResponse({'code': 0, 'message': '创建成功', 'data': _serialize(t)})
@@ -148,8 +201,8 @@ def task_update(request, pk):
     execution_type = body.get('execution_type')
     if execution_type is not None:
         execution_type = str(execution_type).strip() or 'file'
-        if execution_type not in ('file', 'other'):
-            return JsonResponse({'code': 400, 'message': 'execution_type 须为 file 或 other'}, status=400)
+        if execution_type not in ('file', 'suite', 'other'):
+            return JsonResponse({'code': 400, 'message': 'execution_type 须为 file、suite 或 other'}, status=400)
         t.execution_type = execution_type
     task_file_name = body.get('task_file_name')
     if task_file_name is not None:
@@ -163,8 +216,35 @@ def task_update(request, pk):
         if not task_file_allowed(name):
             return JsonResponse({'code': 400, 'message': '执行文件不存在或非法'}, status=400)
         t.task_file_name = name
+        t.suite_id = ''
+        t.allow_business_writes = False
+        t.notification_robot_id = ''
+    elif et == 'suite':
+        suite_id = str(body.get('suite_id') if body.get('suite_id') is not None else t.suite_id or '').strip()
+        allow_business_writes = body.get('allow_business_writes')
+        if allow_business_writes is None:
+            allow_business_writes = bool(t.allow_business_writes)
+        else:
+            allow_business_writes = allow_business_writes in (True, 1, '1', 'true')
+        try:
+            _validate_suite_config(suite_id, allow_business_writes)
+        except ValueError as e:
+            return JsonResponse({'code': 400, 'message': str(e)}, status=400)
+        notification_robot_id = body.get('notification_robot_id')
+        if notification_robot_id is None:
+            notification_robot_id = getattr(t, 'notification_robot_id', '')
+        try:
+            t.notification_robot_id = _validate_notification_robot(notification_robot_id, et)
+        except ValueError as e:
+            return JsonResponse({'code': 400, 'message': str(e)}, status=400)
+        t.task_file_name = ''
+        t.suite_id = suite_id
+        t.allow_business_writes = allow_business_writes
     else:
         t.task_file_name = ''
+        t.suite_id = ''
+        t.allow_business_writes = False
+        t.notification_robot_id = ''
     t.task_name = task_name
     t.description = (body.get('description') or '').strip()
     t.cron_expression = cron_expression
@@ -203,7 +283,14 @@ def _run_task_in_background(task_id, task_file_name_override=None):
             task = ZScheduledTask.objects.get(pk=task_id)
         except ZScheduledTask.DoesNotExist:
             return
-        ok, msg, detail = execute_task_once(task, task_file_name_override=task_file_name_override)
+        try:
+            ok, msg, detail = execute_task_once(task, task_file_name_override=task_file_name_override)
+        except Exception as exc:
+            logger.exception('立即运行任务异常：id=%s', task_id)
+            ok, msg, detail = False, f'任务执行异常：{exc}', {
+                'execution_type': task.execution_type,
+                'suite_id': task.suite_id,
+            }
         task = ZScheduledTask.objects.get(pk=task_id)
         finalize_task_run(task, ok, msg, detail, trigger_type=ZScheduledTaskRunLog.TRIGGER_MANUAL)
 
@@ -215,8 +302,8 @@ def _run_task_in_background(task_id, task_file_name_override=None):
 @require_valid_token
 def task_run_now(request, pk):
     """
-    立即运行一次（异步）：后台线程执行 task_file 下脚本，接口立即返回。
-    可选 POST JSON：{"task_file_name": "test_run_task.py"} 覆盖本次运行的文件名（仍须在 task_file 目录下且通过校验）。
+    立即运行一次（异步）：文件类型执行 task_file 下脚本，测试套类型执行已保存的巡检测试套。
+    文件类型可选 POST JSON：{"task_file_name": "test_run_task.py"} 覆盖本次文件名；测试套类型不接受覆盖。
     执行期间任务 is_running=1，前端轮询刷新展示「运行中」，跑完后落日志并可查看详情。
     """
     try:
@@ -227,6 +314,8 @@ def task_run_now(request, pk):
     override = body.get('task_file_name')
     if override is not None and str(override).strip() == '':
         override = None
+    if (t.execution_type or 'file') == 'suite' and override is not None:
+        return JsonResponse({'code': 400, 'message': '测试套任务使用已保存的测试套配置，不接受文件覆盖'}, status=400)
     if not try_mark_task_running(t.id):
         return JsonResponse({'code': 409, 'message': '任务正在执行中，请稍后再试'}, status=409)
     _run_task_in_background(t.id, task_file_name_override=override)
@@ -269,6 +358,16 @@ def task_run_logs(request, pk):
     # 只取近 10 天的日志（按执行开始时间 start_time 过滤）
     cutoff = timezone.now() - timedelta(days=LOG_RETENTION_DAYS)
     qs = ZScheduledTaskRunLog.objects.filter(task_id=pk, start_time__gte=cutoff).order_by('-id')
+    log_id = request.GET.get('log_id')
+    if log_id is not None:
+        try:
+            log_id = int(log_id)
+        except (TypeError, ValueError):
+            return JsonResponse({'code': 400, 'message': 'log_id 必须为整数'}, status=400)
+        run_log = ZScheduledTaskRunLog.objects.filter(task_id=pk, pk=log_id).first()
+        if run_log is None:
+            return JsonResponse({'code': 404, 'message': '执行日志不存在'}, status=404)
+        return JsonResponse({'code': 0, 'data': _serialize_run_log(run_log)})
 
     page = request.GET.get('page')
     page_size = request.GET.get('page_size')

@@ -141,6 +141,12 @@ export async function fetchCaseRuns(id) {
   return json(await requestWithToken(`${BASE}/cases/${encodeURIComponent(id)}/runs/`))
 }
 
+export async function fetchCaseRun(id, runId) {
+  return json(await requestWithToken(
+    `${BASE}/cases/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/`,
+  ))
+}
+
 /** 共享缓存（kol_sys.json） */
 export async function fetchCache() {
   return json(await requestWithToken(`${BASE}/cache/`))
