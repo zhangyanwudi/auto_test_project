@@ -201,6 +201,7 @@
                 {
                   "action": "table_select",
                   "allow_cascader_trigger": true,
+                  "retry_open_if_missing": true,
                   "column": "社媒账号",
                   "row": "${index}",
                   "normalize_required_header": true,

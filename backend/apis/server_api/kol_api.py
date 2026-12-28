@@ -976,8 +976,8 @@ if __name__ == "__main__":
     # user_email='liangxiaotong@hungrystudio.com'  # CZ15FXK891-26100001
     # user_email='libeibei@hungrystudio.com'
     kolsys_api.get_user_token(user_email, is_set_cache=True,
-                              domains=[KolEnum.Domain.KOL_PRO.value])
-    # kolsys_api.get_adplatform_launch(ad_platforml_level=KolEnum.AdPlatformLevel.ADS.value,media_platform=KolEnum.AdPlatformMedia.IG.value)
+                              domains=[KolEnum.Domain.KOL_TEST.value])
+    # kolsys_api.get_adplatform_api_configs_list_data(type="product")
     # status,resp=kolsys_api.query_order_reviews_list_data_by_me()
     # from config.cases_kol_activate import _check_list_has_data
     # print(_check_list_has_data(status,resp))

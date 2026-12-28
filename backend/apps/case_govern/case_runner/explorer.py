@@ -722,7 +722,8 @@ def _table_cell(page, column, row, normalize_required_header=False):
     return td
 
 
-def _table_select(page, column, row, value, normalize_required_header=False, allow_cascader_trigger=False):
+def _table_select(page, column, row, value, normalize_required_header=False, allow_cascader_trigger=False,
+                  retry_open_if_missing=False):
     """表格单元格内的下拉/级联/月份选择。value 用 / 分隔层级（如 Social_tiktok/TT-Video-强商单）。"""
     cell = _table_cell(page, column, row, normalize_required_header)
     # 默认保持旧case的触发器选择逻辑；特定页面可显式支持 cascader/combobox。
@@ -751,9 +752,9 @@ def _table_select(page, column, row, value, normalize_required_header=False, all
     trigger.click(force=True, timeout=10000)
     page.wait_for_timeout(1500)
     parts = str(value).split('/')
-    for depth, part in enumerate(parts):
+
+    def _find_option(part):
         # 下拉面板打开有延迟：轮询等待选项出现（最长 8 秒）
-        opt = None
         for _ in range(16):
             # 先精确匹配选项标签（避免 TT-Video-强商单 与 TT-Video-长线软植 等前缀相近的误判）
             # 级联选项的文字在 -option-label 子元素里，取其可见的外层 -option 元素
@@ -774,8 +775,19 @@ def _table_select(page, column, row, value, normalize_required_header=False, all
                 opt = _pick_visible(page.locator('[class*="picker"] td, [class*="picker-cell"]').filter(
                     has_text=re.compile('^' + re.escape(part) + '$')))
             if opt is not None:
-                break
+                return opt
             page.wait_for_timeout(500)
+        return None
+
+    for depth, part in enumerate(parts):
+        opt = _find_option(part)
+        if opt is None and retry_open_if_missing and depth == 0:
+            # 个别动态新增的报价行首次点击只完成焦点/数据初始化；关闭后重开一次，
+            # 让该行触发器真正展开并加载社媒账号选项。
+            page.keyboard.press('Escape')
+            trigger.click(force=True, timeout=10000)
+            page.wait_for_timeout(500)
+            opt = _find_option(part)
         if opt is None:
             visible = page.evaluate("() => [...document.querySelectorAll('[class*=option-label]')].filter(e=>e.offsetParent).map(e=>e.innerText.trim()).slice(0,25)")
             explore_logger.error('[页面巡检] 表格级联失败：列={} 第{}行 目标段={} 当前可见选项={}', column, int(row) + 1, part, visible)
@@ -1396,7 +1408,8 @@ def replay_actions(page, actions, marker, upload_file_path=None, inputs=None, wh
                 _table_select(page, _sub_ctx(a.get('column') or '', ctx), _sub_ctx(a.get('row', 0), ctx),
                               nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs),
                               normalize_required_header=bool(a.get('normalize_required_header')),
-                              allow_cascader_trigger=bool(a.get('allow_cascader_trigger')))
+                              allow_cascader_trigger=bool(a.get('allow_cascader_trigger')),
+                              retry_open_if_missing=bool(a.get('retry_open_if_missing')))
             elif act == 'table_type':
                 _table_type(page, _sub_ctx(a.get('column') or '', ctx), _sub_ctx(a.get('row', 0), ctx),
                             nc.fill_values(_sub_ctx(a.get('value') or '', ctx), marker, inputs),
