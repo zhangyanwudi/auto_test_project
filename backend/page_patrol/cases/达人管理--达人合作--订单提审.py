@@ -134,8 +134,17 @@ def _submitted_record(page, nickname):
 
 def _wait_cooperation_list_ready(page, timeout_ms=30000):
     """等待达人合作列表筛选区就绪且列表加载指示器消失。"""
-    page.get_by_text('当前活动', exact=True).first.wait_for(state='visible', timeout=timeout_ms)
-    page.get_by_text('达人昵称', exact=True).first.wait_for(state='visible', timeout=timeout_ms)
+    # 页面可能同时保留大量隐藏的菜单/弹窗副本，get_by_text(...).first 可能命中隐藏节点；
+    # 只以可见筛选表单标签判断页面就绪。
+    page.wait_for_function(
+        """() => {
+          const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+          const labels = [...document.querySelectorAll('.arco-form-item-label')]
+            .filter(visible).map(el => el.innerText.replace(/\\s+/g, '').trim());
+          return labels.includes('当前活动') && labels.includes('达人昵称');
+        }""",
+        timeout=timeout_ms,
+    )
     # 给点击查询触发异步请求的时间，避免在 loading 遮罩出现前误判为已就绪。
     page.wait_for_timeout(500)
     page.wait_for_function(

@@ -1719,9 +1719,9 @@ def _execute_module_case(case, job_id, headless=True):
     if rep['ok'] and hasattr(mod, 'on_success'):
         try:
             mod.on_success(marker, data)
-            emit(job_id, {'type': 'stage', 'text': f'已将达人昵称 {marker} 写入 kol_sys 缓存'})
-        except Exception as e:  # noqa: BLE001 - 缓存写入失败须反馈，避免误认为后续 case 可直接使用
-            return False, f'用例已通过，但写入 kol_sys 缓存失败：{e}', events, marker, rep.get('screenshot') or ''
+            emit(job_id, {'type': 'stage', 'text': '用例成功回调执行完成'})
+        except Exception as e:  # noqa: BLE001 - 回调失败须反馈，避免误认为用例后置处理已完成
+            return False, f'用例已通过，但成功回调执行失败：{e}', events, marker, rep.get('screenshot') or ''
     message = '通过' if rep['ok'] else (rep.get('error') or '失败')
     return bool(rep['ok']), message, events, marker, rep.get('screenshot') or ''
 
