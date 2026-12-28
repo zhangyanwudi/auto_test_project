@@ -51,6 +51,9 @@ def build(data, **inputs):
     op = data['pages'][PAGE]['operations'][OPERATION]
     for row_data in op['data']['报价行']:
         row_data['合作年月'] = now.strftime('%Y-%m')
+    # 提审会跳转回达人库，执行完成时页面尚未稳定；由 make_post_check 等待并查询业务状态，
+    # 不在回放器中立即断言昵称文字是否已出现。
+    op['verify'] = None
     data['run'] = {
         'target': TARGET,
         'inputs': {'达人昵称': nickname, '当前活动': activity_name},
@@ -129,24 +132,44 @@ def _submitted_record(page, nickname):
     return '', ''
 
 
+def _wait_cooperation_list_ready(page, timeout_ms=30000):
+    """等待达人合作列表筛选区就绪且列表加载指示器消失。"""
+    page.get_by_text('当前活动', exact=True).first.wait_for(state='visible', timeout=timeout_ms)
+    page.get_by_text('达人昵称', exact=True).first.wait_for(state='visible', timeout=timeout_ms)
+    # 给点击查询触发异步请求的时间，避免在 loading 遮罩出现前误判为已就绪。
+    page.wait_for_timeout(500)
+    page.wait_for_function(
+        """() => {
+          const busy = document.querySelectorAll(
+            '.arco-spin-icon, .arco-spin-loading, [aria-busy="true"]'
+          );
+          return [...busy].every(el => !el.offsetParent ||
+            getComputedStyle(el).visibility === 'hidden' || getComputedStyle(el).display === 'none');
+        }""",
+        timeout=timeout_ms,
+    )
+    # 页面 loading 消失后再留一个短稳定窗口，避免紧接着发起筛选请求。
+    page.wait_for_timeout(500)
+
+
 def make_post_check(data, nickname, _expect_type=None):
-    """提审后恢复缓存活动、按达人重新查询，校验状态并缓存订单号。"""
+    """提审后等待达人合作列表加载完成，再按达人重新查询并缓存订单号。"""
     activity_name = data['run']['inputs']['当前活动']
 
     def _check(page, captured=None):
         from apps.case_govern.case_runner import explorer as ex
 
         try:
-            # 提审后页面可能切换活动；重新选择缓存活动并查询，再按达人昵称筛选。
+            # 提审成功会先跳回达人库，截图显示此时列表仍在加载；先进入达人合作并等筛选区/列表就绪。
             ex._click_by_label(page, '达人合作')
-            page.get_by_text('当前活动', exact=True).first.wait_for(state='visible', timeout=15000)
+            _wait_cooperation_list_ready(page)
             ex._select_option(page, '当前活动', activity_name)
             ex._click_by_label(page, '全部')
             ex._click_by_label(page, '查询')
-            page.wait_for_timeout(1000)
+            _wait_cooperation_list_ready(page)
             ex._fill_by_label(page, '达人昵称', nickname)
             ex._click_by_label(page, '查询')
-            page.wait_for_timeout(1500)
+            _wait_cooperation_list_ready(page)
         except Exception as exc:  # noqa: BLE001
             return False, f'提交后恢复当前活动并按达人昵称重新查询失败：{exc}', None
 
