@@ -16,7 +16,7 @@ Case：审核后台 → 订单审核 → 审核通过
   1. 进入「审核后台 → 订单审核」，点「待审核」tag，按订单ID筛选
   2. 列表第 1 行的审批状态必须为「审核中」，否则直接失败，不做任何操作
   3. 点详情（眼睛图标），向下滚动直到「同意」按钮出现，点击「同意」，等待返回列表
-  4. 若订单仍在待审核列表，重复第 2–3 步；直到待审核列表为空
+  4. 返回待审核列表并重新查询：仅当订单仍存在且审批状态为「审核中」时，才继续下一轮；若已是「审核通过」则停止审核
   5. 切到「已审核」tag，按订单ID筛选，该订单审批状态为「审核通过」则 case 通过
 
 注意：本 case 会真实提交审批（点击「同意」），执行前需确认当前环境及订单。
@@ -230,8 +230,13 @@ def run_review(page, order_id, on_step=None):
         if idx is None:
             break  # 待审核列表已无该订单，进入已审核校验
         status = info['审批状态']
+        if status == PASS_STATUS:
+            # 有些环境审批后记录会短暂留在「待审核」列表；状态已通过时不应再点击同意，
+            # 退出轮次循环并到「已审核」列表做最终确认。
+            print(f'第 {round_no} 轮：订单 {order_id} 已显示「{PASS_STATUS}」，停止后续审核并校验已审核列表')
+            break
         if status != APPROVING_STATUS:
-            return False, f'订单 {order_id} 审批状态为「{status}」，不是「{APPROVING_STATUS}」，未执行审核'
+            return False, f'订单 {order_id} 审批状态为「{status}」，既不是「{APPROVING_STATUS}」也不是「{PASS_STATUS}」，未执行审核'
         print(f'第 {round_no} 轮：订单 {order_id} 审核中，点击同意')
         _tracked_step(on_step, f'第 {round_no} 轮审核订单并提交同意',
                       lambda: _approve_on_detail(page, idx, order_id))
