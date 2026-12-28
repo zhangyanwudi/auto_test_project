@@ -1,0 +1,46 @@
+[
+  {
+    "id": "c27f304d941747cf9556f4766426c307",
+    "case_key": "达人管理--上传达人--批量上传",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 21354,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「批量上传」：点击「批量上传」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「批量上传」：上传「上传文件」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「批量上传」：等待\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 20:31:47"
+  },
+  {
+    "id": "e18dde28b39a43529fdd243ccd363607",
+    "case_key": "达人管理--上传达人--批量上传",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 14478,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「批量上传」：点击「批量上传」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「批量上传」：上传「上传文件」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「批量上传」：等待\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 20:27:14"
+  },
+  {
+    "id": "14975b162b214452bf9296960b317dca",
+    "case_key": "达人管理--上传达人--批量上传",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 10469,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「批量上传」：点击「批量上传」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「批量上传」：上传「上传文件」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「批量上传」：等待\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 20:18:52"
+  },
+  {
+    "id": "46a356a9c22d49b2808e25b936b9926f",
+    "case_key": "达人管理--上传达人--批量上传",
+    "suite_id": "",
+    "plan_version": 1,
+    "status": "passed",
+    "message": "通过",
+    "duration_ms": 11079,
+    "detail": "{\"steps\": [{\"seq\": 1, \"text\": \"操作「批量上传」：点击「批量上传」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 2, \"text\": \"操作「批量上传」：上传「上传文件」\", \"status\": \"ok\", \"detail\": \"\"}, {\"seq\": 3, \"text\": \"操作「批量上传」：等待\", \"status\": \"ok\", \"detail\": \"\"}], \"screenshot\": \"\"}",
+    "create_time": "2026-12-25 20:16:25"
+  }
+]

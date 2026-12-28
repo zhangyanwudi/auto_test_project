@@ -192,7 +192,7 @@
             },
             {
               "action": "wait",
-              "ms": 1000
+              "ms": 2000
             },
             {
               "action": "repeat",

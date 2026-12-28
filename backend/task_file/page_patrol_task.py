@@ -133,6 +133,8 @@ def run_case(name, dry_run=False, upload='', headless=False, order_type=None, ch
         base = patrol_core.load_json(os.path.join(BACKEND, 'page_patrol', mod.JSON_PATH_IN_EXAMPLES))
         print(f'Case：{mod.CASE_NAME}（保存开关 SAVE_ENABLED={mod.SAVE_ENABLED}）')
         data = mod.build(base, order_type=order_type, chained=chained) if hasattr(mod, 'resolve_nickname') else mod.build(base)
+        if callable(getattr(mod, 'upload_path', None)):
+            upload = mod.upload_path(data)
         post = None
         watch = getattr(mod, 'RESPONSE_WATCH', None)
         if getattr(mod, 'SAVE_ENABLED', False) and hasattr(mod, 'make_post_check'):

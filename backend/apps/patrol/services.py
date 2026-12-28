@@ -1707,7 +1707,10 @@ def _execute_module_case(case, job_id, headless=True):
         events.append(item)
         emit(job_id, {'type': 'step', **item})
 
-    upload_path = getattr(mod, 'UPLOAD_FILE_PATH', '')
+    # Case 可在 build(data) 中生成运行时上传文件（例如按共享缓存替换 Excel 占位符）；
+    # 优先使用 case 提供的动态路径，兼容旧 case 时再回退到 UPLOAD_FILE_PATH。
+    upload_path = (mod.upload_path(data) if callable(getattr(mod, 'upload_path', None))
+                   else getattr(mod, 'UPLOAD_FILE_PATH', ''))
     rep = patrol_core.execute(
         data, upload_path=upload_path, headless=headless, post_check=post,
         response_watch=watch, on_step=on_step,

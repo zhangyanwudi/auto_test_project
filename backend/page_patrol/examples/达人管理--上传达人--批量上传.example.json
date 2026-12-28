@@ -1,0 +1,44 @@
+{
+  "module": "达人管理",
+  "pages": {
+    "达人营销平台": {
+      "anchor": null,
+      "enter": {"from": "首页", "actions": []},
+      "actions": [{"action": "wait", "ms": 2000}],
+      "verify": null,
+      "goals": [],
+      "children": ["达人管理"]
+    },
+    "达人管理": {
+      "anchor": "自定义筛选",
+      "enter": {"from": "达人营销平台", "actions": [{"action": "click", "label": "达人管理"}]},
+      "actions": [],
+      "verify": null,
+      "goals": ["达人管理"],
+      "children": ["上传达人"]
+    },
+    "上传达人": {
+      "anchor": "添加平台账号",
+      "enter": {"from": "达人管理", "actions": [{"action": "click", "label": "上传达人"}]},
+      "actions": [],
+      "verify": null,
+      "goals": ["达人管理--上传达人"],
+      "children": [],
+      "operations": {
+        "批量上传": {
+          "kind": "write",
+          "inputs": [],
+          "enter": [],
+          "data": {},
+          "steps": [
+            {"action": "click", "label": "批量上传"},
+            {"action": "upload", "label": "上传文件"},
+            {"action": "wait", "ms": 5000}
+          ],
+          "verify": null,
+          "verify_row": null
+        }
+      }
+    }
+  }
+}
