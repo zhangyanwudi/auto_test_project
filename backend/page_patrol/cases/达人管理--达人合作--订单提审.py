@@ -132,27 +132,28 @@ def _submitted_record(page, nickname):
     return '', ''
 
 
-def _wait_cooperation_list_ready(page, timeout_ms=30000):
-    """等待达人合作列表筛选区就绪且列表加载指示器消失。"""
-    # 不依赖表单标签 DOM 结构（页面存在隐藏 label 副本且不同版本结构会变化），
-    # 以达人昵称实际筛选输入框可见作为筛选区已渲染的信号。
+def _wait_cooperation_filters_ready(page, timeout_ms=30000):
+    """等待达人合作筛选控件可操作，不依赖测试环境可能常驻的全局 busy 标记。"""
+    # 不依赖表单标签 DOM 结构（页面存在大量隐藏 label 副本），用可见输入框判断筛选区已渲染。
     page.locator('input[placeholder*="达人昵称"]:visible').first.wait_for(
         state='visible', timeout=timeout_ms)
-    # 活动下拉框由 _select_option 按字段名定位；此处已确保筛选表单主体完成渲染。
-    # 给点击查询触发异步请求的时间，避免在 loading 遮罩出现前误判为已就绪。
+    # 等待 SPA 完成当前帧的组件更新。
     page.wait_for_timeout(500)
-    page.wait_for_function(
-        """() => {
-          const busy = document.querySelectorAll(
-            '.arco-spin-icon, .arco-spin-loading, [aria-busy="true"]'
-          );
-          return [...busy].every(el => !el.offsetParent ||
-            getComputedStyle(el).visibility === 'hidden' || getComputedStyle(el).display === 'none');
-        }""",
-        timeout=timeout_ms,
-    )
-    # 页面 loading 消失后再留一个短稳定窗口，避免紧接着发起筛选请求。
-    page.wait_for_timeout(500)
+
+
+def _wait_nickname_row(page, nickname, timeout_ms=30000):
+    """等待按达人昵称查询后的目标行出现，使用业务结果而非全局 spinner 判断加载完成。"""
+    try:
+        page.wait_for_function(
+            """name => [...document.querySelectorAll('.arco-table')]
+              .filter(table => table.offsetParent)
+              .some(table => [...table.querySelectorAll('tbody tr')]
+                .some(row => row.offsetParent && (row.innerText || '').includes(name)))""",
+            arg=nickname,
+            timeout=timeout_ms,
+        )
+    except Exception as exc:  # noqa: BLE001 - 用业务语义报告查询超时
+        raise RuntimeError(f'按达人昵称「{nickname}」查询后，{timeout_ms}ms 内列表未出现目标记录：{exc}') from exc
 
 
 def make_post_check(data, nickname, _expect_type=None):
@@ -165,14 +166,12 @@ def make_post_check(data, nickname, _expect_type=None):
         try:
             # 提审成功会先跳回达人库，截图显示此时列表仍在加载；先进入达人合作并等筛选区/列表就绪。
             ex._click_by_label(page, '达人合作')
-            _wait_cooperation_list_ready(page)
+            _wait_cooperation_filters_ready(page)
             ex._select_option(page, '当前活动', activity_name)
             ex._click_by_label(page, '全部')
-            ex._click_by_label(page, '查询')
-            _wait_cooperation_list_ready(page)
             ex._fill_by_label(page, '达人昵称', nickname)
             ex._click_by_label(page, '查询')
-            _wait_cooperation_list_ready(page)
+            _wait_nickname_row(page, nickname)
         except Exception as exc:  # noqa: BLE001
             return False, f'提交后恢复当前活动并按达人昵称重新查询失败：{exc}', None
 
