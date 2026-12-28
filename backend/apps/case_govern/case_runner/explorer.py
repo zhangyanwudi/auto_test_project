@@ -1169,11 +1169,25 @@ def _select_option(page, label, value, nth=None):
     modal = page.locator('.arco-modal:visible')
     scope = modal.last if modal.count() else page
     loc = _placeholder_locator(scope, label)
+    trigger = None
     if loc.count() == 0:
         trigger = _select_trigger_by_label(scope, label)
-        if trigger is None:
-            raise ExploreError(f'页面中找不到下拉字段「{label}」（未匹配到 placeholder 或标签关联的下拉框）')
-        target = trigger
+        # 页面路由已切换但筛选表单仍在异步加载时，先等待目标下拉框出现，
+        # 避免把短暂的未渲染状态误报为字段不存在。
+        for _ in range(30):
+            if trigger is not None:
+                break
+            page.wait_for_timeout(500)
+            loc = _placeholder_locator(scope, label)
+            if loc.count():
+                break
+            trigger = _select_trigger_by_label(scope, label)
+        if loc.count() == 0:
+            if trigger is None:
+                raise ExploreError(f'页面中找不到下拉字段「{label}」（等待15秒后仍未匹配到 placeholder 或标签关联的下拉框）')
+            target = trigger
+        else:
+            target = loc.nth(int(nth)) if nth is not None else loc.first
     else:
         target = loc.nth(int(nth)) if nth is not None else loc.first
     if not target.is_visible():

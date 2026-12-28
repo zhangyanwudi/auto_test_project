@@ -966,7 +966,7 @@ if __name__ == "__main__":
     user_email = "xiaojiaqi@hungrystudio.com"  # 组员
     user_email='liuli@hungrystudio.com'   # 组员
     user_email = "zhangyan02195@hungrystudio.com"  # 管理员
-    # user_email = "guosiyi@hungrystudio.com"  #审核员
+    user_email = "guosiyi@hungrystudio.com"  #审核员
     # user_email='limengqi@hungrystudio.com'   #别的组长
     # user_email = "yekaiwulatai@hungrystudio.com"    #组长   dbbida8dupss73b6bht0
     # user_email='wangyaoying@hungrystudio.com'
