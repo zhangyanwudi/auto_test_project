@@ -24,7 +24,8 @@ import sys
 ACTION_NAMES = {'click', 'type', 'upload', 'wait_upload', 'select_first', 'press', 'scroll', 'wait', 'repeat', 'recognize', 'select', 'click_row', 'assert_row', 'if_row_status', 'table_select', 'table_type', 'table_type_all', 'table_upload', 'click_css', 'pick_date', 'wait_filled'}
 ACTION_KEYS = {'action', 'label', 'value', 'text', 'key', 'direction', 'px', 'ms',
                'over', 'steps', 'nth', 'except_last', 'timeout_ms', 'row', 'column', 'selector',
-               'row_by', 'equals', 'exists', 'skip_if', 'normalize_required_header', 'allow_cascader_trigger', 'input_index'}
+               'row_by', 'equals', 'exists', 'skip_if', 'normalize_required_header', 'allow_cascader_trigger',
+               'retry_open_if_missing', 'input_index'}
 DATA_REF = re.compile(r'\$\{data\.([^}]+)\}')
 PAGE_KEYS = {'anchor', 'enter', 'actions', 'verify', 'goals', 'children', 'filters', 'operations'}
 OP_KINDS = {'read', 'write', 'destructive'}

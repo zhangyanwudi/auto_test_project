@@ -178,23 +178,6 @@
               "ms": 1500
             },
             {
-              "action": "type",
-              "label": "填写提审备注",
-              "value": "${data.提审备注}"
-            },
-            {
-              "action": "click",
-              "label": "子链"
-            },
-            {
-              "action": "click",
-              "label": "添加母链"
-            },
-            {
-              "action": "wait",
-              "ms": 2000
-            },
-            {
               "action": "repeat",
               "over": "报价行",
               "steps": [
@@ -252,8 +235,33 @@
                   "row": "${index}",
                   "normalize_required_header": true,
                   "value": "${item.受众截图}"
+                },
+                {
+                  "action": "table_type",
+                  "column": "提审备注",
+                  "row": "${index}",
+                  "normalize_required_header": true,
+                  "value": "${data.提审备注}"
+                },
+                {
+                  "action": "click",
+                  "label": "添加母链",
+                  "except_last": true
+                },
+                {
+                  "action": "wait",
+                  "ms": 2000,
+                  "except_last": true
                 }
               ]
+            },
+            {
+              "action": "click_css",
+              "selector": ".arco-table:visible tbody tr:nth-child(2) :text(\"子链\")"
+            },
+            {
+              "action": "wait",
+              "ms": 1000
             },
             {
               "action": "click_css",

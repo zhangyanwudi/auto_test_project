@@ -809,11 +809,11 @@ def _table_select(page, column, row, value, normalize_required_header=False, all
 
 def _table_type(page, column, row, value, normalize_required_header=False, input_index=0):
     cell = _table_cell(page, column, row, normalize_required_header)
-    inputs = cell.locator('input')
+    inputs = cell.locator('input, textarea')
     visible = [inputs.nth(i) for i in range(inputs.count()) if inputs.nth(i).is_visible()]
     if input_index < 0 or input_index >= len(visible):
         raise ExploreError(
-            f'表格列「{column}」第 {int(row) + 1} 行找不到第 {input_index + 1} 个可见输入框'
+            f'表格列「{column}」第 {int(row) + 1} 行找不到第 {input_index + 1} 个可见输入框/文本域'
         )
     visible[input_index].fill(str(value), timeout=10000)
 

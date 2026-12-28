@@ -134,17 +134,11 @@ def _submitted_record(page, nickname):
 
 def _wait_cooperation_list_ready(page, timeout_ms=30000):
     """等待达人合作列表筛选区就绪且列表加载指示器消失。"""
-    # 页面可能同时保留大量隐藏的菜单/弹窗副本，get_by_text(...).first 可能命中隐藏节点；
-    # 只以可见筛选表单标签判断页面就绪。
-    page.wait_for_function(
-        """() => {
-          const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-          const labels = [...document.querySelectorAll('.arco-form-item-label')]
-            .filter(visible).map(el => el.innerText.replace(/\\s+/g, '').trim());
-          return labels.includes('当前活动') && labels.includes('达人昵称');
-        }""",
-        timeout=timeout_ms,
-    )
+    # 不依赖表单标签 DOM 结构（页面存在隐藏 label 副本且不同版本结构会变化），
+    # 以达人昵称实际筛选输入框可见作为筛选区已渲染的信号。
+    page.locator('input[placeholder*="达人昵称"]:visible').first.wait_for(
+        state='visible', timeout=timeout_ms)
+    # 活动下拉框由 _select_option 按字段名定位；此处已确保筛选表单主体完成渲染。
     # 给点击查询触发异步请求的时间，避免在 loading 遮罩出现前误判为已就绪。
     page.wait_for_timeout(500)
     page.wait_for_function(
@@ -188,7 +182,7 @@ def make_post_check(data, nickname, _expect_type=None):
         if missing_statuses:
             return False, (
                 f'达人「{nickname}」提交后合作状态为「{status or "未找到记录"}」，'
-                f'期望包含「已提审」和「审核中」'
+                f'期望包含「已提审」'
             ), None
         if not order_id:
             return False, f'达人「{nickname}」状态已提审，但未能从「订单 ID」列读取完整订单号，未写入缓存', None
