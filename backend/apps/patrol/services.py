@@ -1691,7 +1691,14 @@ def _execute_module_case(case, job_id, headless=True):
     if watch:
         emit(job_id, {'type': 'stage', 'text': '已启用接口监听：' + '、'.join(watch)})
 
-    emit(job_id, {'type': 'stage', 'text': '按模块 JSON 执行（' + f'{len(plan_lines)} 步）'})
+    # validate() 的 plan_lines 按页面/操作分组，不代表实际回放步骤数；
+    # 弹窗里的步骤列表对应目标操作的 steps，计数也应使用同一数据源。
+    try:
+        chain, op_name = patrol_core.resolve(data, (data.get('run') or {}).get('target', ''))
+        step_count = len((chain[-1][1].get('operations', {}).get(op_name, {}).get('steps') or [])) if op_name else len(plan_lines)
+    except (ValueError, IndexError, TypeError):
+        step_count = len(plan_lines)
+    emit(job_id, {'type': 'stage', 'text': '按模块 JSON 执行（' + f'{step_count} 步）'})
 
     events = []
     seq = {'v': 0}

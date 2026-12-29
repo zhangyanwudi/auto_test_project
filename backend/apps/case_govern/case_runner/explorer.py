@@ -867,11 +867,14 @@ def _table_upload(page, column, row, path, normalize_required_header=False):
 
 
 def _click_css(page, selector):
-    """点击选择器匹配的最后一个可见元素（如本行的「+」按钮）。"""
+    """滚动到选择器匹配的最后一个可见元素并执行真实可交互点击。"""
     el = _pick_visible(page.locator(selector))
     if el is None:
         raise ExploreError(f'页面上找不到可点击元素「{selector}」')
-    el.click(force=True, timeout=10000)
+    # force=True 会绕过遮挡检测：固定底栏/滚动条覆盖按钮时仍可能仅派发 DOM 事件，
+    # 回放器因此误报点击成功。正常点击会校验命中目标；先滚动使底部按钮进入可视区。
+    el.scroll_into_view_if_needed(timeout=5000)
+    el.click(timeout=10000)
 
 
 def _hover_by_label(page, label):
