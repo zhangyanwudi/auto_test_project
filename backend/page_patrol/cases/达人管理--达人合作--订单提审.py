@@ -132,6 +132,31 @@ def _submitted_record(page, nickname):
     return '', ''
 
 
+def _wait_quote_submit_completed(page, timeout_ms=60000):
+    """提交报价审核后等待成功反馈或表单离开；超时不导航，避免触发丢弃修改确认。"""
+    import time
+
+    submit_button = page.locator('button:visible').filter(has_text='提交报价审核')
+    deadline = time.monotonic() + timeout_ms / 1000
+    success_selectors = (
+        '.arco-message-success:visible, .arco-notification-success:visible, '
+        '.el-message--success:visible'
+    )
+    while time.monotonic() < deadline:
+        if submit_button.count() == 0:
+            return
+        notices = page.locator(success_selectors)
+        for index in range(notices.count()):
+            text = ' '.join((notices.nth(index).inner_text() or '').split())
+            if any(word in text for word in ('提交', '提审', '审核')) and '成功' in text:
+                return
+        page.wait_for_timeout(500)
+    raise RuntimeError(
+        f'点击「提交报价审核」后 {timeout_ms}ms 内未检测到提交成功提示或表单关闭；'
+        '为避免离开页面导致报价被丢弃，已停止后置查询'
+    )
+
+
 def _wait_cooperation_filters_ready(page, timeout_ms=30000):
     """等待达人合作筛选控件可操作，不依赖测试环境可能常驻的全局 busy 标记。"""
     # 不依赖表单标签 DOM 结构（页面存在大量隐藏 label 副本），用可见输入框判断筛选区已渲染。
@@ -164,7 +189,10 @@ def make_post_check(data, nickname, _expect_type=None):
         from apps.case_govern.case_runner import explorer as ex
 
         try:
-            # 提审成功会先跳回达人库，截图显示此时列表仍在加载；先进入达人合作并等筛选区/列表就绪。
+            # 回放器记录的是按钮点击，不代表后端已接收提交；先等待成功反馈/表单关闭，
+            # 否则不能导航离开未提交的报价表单。
+            _wait_quote_submit_completed(page)
+            # 提审成功后恢复活动并按达人重新查询。
             ex._click_by_label(page, '达人合作')
             _wait_cooperation_filters_ready(page)
             ex._select_option(page, '当前活动', activity_name)
@@ -176,12 +204,12 @@ def make_post_check(data, nickname, _expect_type=None):
             return False, f'提交后恢复当前活动并按达人昵称重新查询失败：{exc}', None
 
         status, order_id = _submitted_record(page, nickname)
-        expected_statuses = ('已提审', '审核中')
-        missing_statuses = [value for value in expected_statuses if value not in status]
-        if missing_statuses:
+        # 这里读取的是「合作状态」列；提审成功后该列应为「已提审」。
+        # 「审核中」属于审批进度，不是合作状态，不能要求同一字段同时包含两种状态。
+        if '已提审' not in status:
             return False, (
                 f'达人「{nickname}」提交后合作状态为「{status or "未找到记录"}」，'
-                f'期望包含「已提审」'
+                '期望包含「已提审」'
             ), None
         if not order_id:
             return False, f'达人「{nickname}」状态已提审，但未能从「订单 ID」列读取完整订单号，未写入缓存', None
