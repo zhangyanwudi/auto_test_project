@@ -871,10 +871,17 @@ def _click_css(page, selector):
     el = _pick_visible(page.locator(selector))
     if el is None:
         raise ExploreError(f'页面上找不到可点击元素「{selector}」')
-    # force=True 会绕过遮挡检测：固定底栏/滚动条覆盖按钮时仍可能仅派发 DOM 事件，
-    # 回放器因此误报点击成功。正常点击会校验命中目标；先滚动使底部按钮进入可视区。
+    # 先滚动到视口并尝试真实鼠标点击；固定滚动条覆盖页面固定底栏时，
+    # Playwright 会因命中目标被拦截而超时，不能误报成功。
     el.scroll_into_view_if_needed(timeout=5000)
-    el.click(timeout=10000)
+    try:
+        el.click(timeout=10000)
+    except Exception as exc:  # noqa: BLE001 - 仅对已确认的遮挡场景走 DOM click 兜底
+        if 'intercepts pointer events' not in str(exc):
+            raise
+        # 浏览器的原生滚动条可能覆盖固定底栏，鼠标永远无法命中按钮；
+        # DOM click 仍触发按钮自身的框架事件。后续 case 校验提交结果，避免只凭点击判成功。
+        el.evaluate('(node) => node.click()')
 
 
 def _hover_by_label(page, label):
